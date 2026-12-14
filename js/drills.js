@@ -106,16 +106,21 @@ function parseDrill(it, category, problems) {
   let beeps = null;
   if (f.beeps != null) {
     // Gap ranges, optionally named as difficulty levels: "Easy 1.5–2.5s apart, Medium 1–2s, Hard 0.5–1.5s".
-    // A single unnamed range ("random 1–2s apart") is one level.
+    // A single unnamed range ("random 1–2s apart") is one level. A level's name is the one
+    // word right before its range (a colon after it is fine), so "Very hard 0.5-1s" is "Hard".
     const n = f.beeps.match(/^\s*(\d+)(?![\d.\-–—])\s*(?:per\b|beeps?\b|,|$)/i);
     const count = n ? Number(n[1]) : NaN;
-    const range = /(?:\b([A-Za-z]+)\s+)?(\d+(?:\.\d+)?)\s*(?:-|–|—|to)\s*(\d+(?:\.\d+)?)\s*s/gi;
+    const range = /(?:\b([A-Za-z]+):?\s+)?(\d+(?:\.\d+)?)\s*(?:-|–|—|to)\s*(\d+(?:\.\d+)?)\s*s/gi;
+    // Every range written, with or without its "s", so a range missing the unit isn't dropped quietly.
+    const written = (f.beeps.match(/\d+(?:\.\d+)?\s*(?:-|–|—|to)\s*\d+(?:\.\d+)?/gi) || []).length;
     const levels = [...f.beeps.matchAll(range)].map(m => ({
       name: m[1] && !/^(random|apart|at|gaps?)$/i.test(m[1]) ? m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() : '',
       gap: [Number(m[2]), Number(m[3])],
     }));
     const badGap = levels.find(l => !(l.gap[0] >= 0.3 && l.gap[1] >= l.gap[0] && l.gap[1] <= 10));
     if (!(count >= 1 && count <= 50)) problems.push({ message: 'Beeps should start with how many, 1 to 50, like "10 per string".', skip: true });
+    else if (written !== levels.length) problems.push({ message: 'every gap range in Beeps needs its seconds, like "1.5-2.5s".', skip: true });
+    else if (new Set(levels.map(l => l.name)).size < levels.length) problems.push({ message: 'two levels in Beeps have the same name. Give each its own.', skip: true });
     else if (!levels.length || badGap) problems.push({ message: 'Beeps needs gap ranges in seconds from 0.3 to 10, like "random 1-2s apart" or "Easy 1.5-2.5s apart, Hard 0.5-1.5s".', skip: true });
     else if (levels.length > 1 && levels.some(l => !l.name)) problems.push({ message: 'with more than one gap range in Beeps, give each a level name, like "Easy 1.5-2.5s".', skip: true });
     else beeps = { count, gap: levels[0].gap, levels: levels.length > 1 ? levels : null };
