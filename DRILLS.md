@@ -233,6 +233,44 @@ Par for every class: **4.00s**
 |---|---|---|---|---|---|
 | 0.75 / 1.60 | 0.80 / 1.70 | 0.90 / 1.90 | 1.00 / 2.15 | 1.25 / 2.65 | 1.90 / 4.00 |
 
+### Unloaded table start
+
+- **Targets:** Standard wall. Uses T1. Put a table or shelf in front of you.
+- **Start:** Empty gun flat on the table, slide forward. Empty or dummy mag beside it. Hands flat on the table.
+- **Do:** At the beep, pick up the gun, seat the mag, rack the slide and press once on T1.
+- **Reps:** 8, rest 6s between reps
+- **Bot name:** `table-mag`
+
+| GM | M | A | B | C | D |
+|---|---|---|---|---|---|
+| 1.70 | 1.80 | 2.00 | 2.25 | 2.85 | 4.25 |
+
+## Positions and movement
+
+### Pivot draw
+
+- **Targets:** Standard wall. Uses T1 (2-inch square).
+- **Start:** Standing side-on, the wall on your weak-hand side, wrists above shoulders.
+- **Do:** At the beep, turn your feet and hips to the wall, draw as you square up and press once on T1. The gun stays holstered until you face the wall.
+- **Reps:** 8, rest 5s between reps
+- **Bot name:** `pivot`
+
+| GM | M | A | B | C | D |
+|---|---|---|---|---|---|
+| 1.00 | 1.05 | 1.20 | 1.35 | 1.65 | 2.50 |
+
+### Move between marks
+
+- **Targets:** Standard wall. Uses T1 to T4. Put two floor marks 6 feet apart on your 10-foot line.
+- **Start:** On the left mark, holstered, hands relaxed at sides.
+- **Do:** At the beep, draw, press on T1 and stop on T2 (first par beep). Move to the right mark with the gun pointed at the wall and your finger out of the trigger guard, then T3 and T4 (second par beep). Start from the right mark on the next rep.
+- **Reps:** 6, rest 8s between reps
+- **Bot name:** `move-marks`
+
+| GM | M | A | B | C | D |
+|---|---|---|---|---|---|
+| 1.00 / 2.40 | 1.05 / 2.55 | 1.20 / 2.80 | 1.35 / 3.20 | 1.65 / 4.00 | 2.50 / 6.00 |
+
 ## Steel Challenge
 
 ### Steel Challenge: first plate
@@ -418,3 +456,15 @@ A bit of everything before match day.
 
 Bot name: `match-prep`
 
+### Starts and movement
+
+Table starts, turns and moving between positions.
+
+1. Table start × 3
+2. Unloaded table start × 4
+3. Turn and draw × 4
+4. Pivot draw × 4
+5. Step into a position × 4
+6. Move between marks × 4
+
+Bot name: `starts-movement`
