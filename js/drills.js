@@ -1,0 +1,156 @@
+// Reads DRILLS.md, the one source of truth for every drill and routine.
+// Edit DRILLS.md and the app picks up the change; nothing else to update.
+
+export const CLASSES = ['GM', 'M', 'A', 'B', 'C', 'D'];
+
+export class ParError extends Error {}
+
+const MIN_PAR = 0.1, MAX_PAR = 60, MAX_PARS = 5;
+const MIN_DELAY = 0.5, MAX_DELAY = 10;
+export const MAX_REPS = 20, MAX_REST = 120;
+
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+export function parseDrills(md) {
+  const lines = md.replace(/\r/g, '').split('\n');
+  const doc = { title: '', sections: [], drills: [], routines: [] };
+  let section = null, item = null;
+  for (const line of lines) {
+    if (line.startsWith('# ')) { doc.title = line.slice(2).trim(); continue; }
+    if (line.startsWith('## ')) {
+      section = { name: line.slice(3).trim(), body: [], items: [] };
+      doc.sections.push(section);
+      item = null;
+      continue;
+    }
+    if (line.startsWith('### ') && section) {
+      item = { title: line.slice(4).trim(), lines: [] };
+      section.items.push(item);
+      continue;
+    }
+    if (item) item.lines.push(line);
+    else if (section) section.body.push(line);
+  }
+
+  for (const s of doc.sections) {
+    for (const it of s.items) {
+      if (/^routines?$/i.test(s.name)) doc.routines.push(parseRoutine(it));
+      else doc.drills.push(parseDrill(it, s.name));
+    }
+  }
+
+  const byTitle = new Map(doc.drills.map(d => [d.title.toLowerCase(), d]));
+  for (const r of doc.routines) {
+    for (const step of r.steps) step.drill = byTitle.get(step.title.toLowerCase()) || null;
+  }
+  doc.wall = sectionText(doc, /wall/i);
+  doc.howto = sectionText(doc, /how to use/i);
+  return doc;
+}
+
+function sectionText(doc, re) {
+  const s = doc.sections.find(x => re.test(x.name) && !x.items.length);
+  return s ? s.body.join('\n').trim() : '';
+}
+
+function parseDrill(it, category) {
+  const f = {};
+  for (const line of it.lines) {
+    const m = line.match(/^\s*-\s*\*\*(.+?):\*\*\s*(.*)$/);
+    if (m) f[m[1].trim().toLowerCase()] = m[2].trim();
+  }
+  const reps = (f.reps || '').match(/(\d+)(?:.*?rest\s*([\d.]+)\s*s)?/i);
+  const id = ((f['bot name'] || '').match(/`([^`]+)`/) || [])[1] || slug(it.title);
+
+  const pars = {};
+  const flat = it.lines.join('\n').match(/Par for every class:\s*\**\s*([\d.]+)/i);
+  if (flat) {
+    for (const c of CLASSES) pars[c] = [Number(flat[1])];
+  } else {
+    const rows = it.lines.filter(l => l.trim().startsWith('|'));
+    const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+    const header = rows.find(r => cells(r).includes('GM'));
+    const values = header && rows[rows.indexOf(header) + 2];
+    if (header && values) {
+      const h = cells(header), v = cells(values);
+      h.forEach((c, i) => {
+        if (CLASSES.includes(c) && v[i]) pars[c] = v[i].split('/').map(x => Number(x.trim()));
+      });
+    }
+  }
+
+  return {
+    id,
+    title: it.title,
+    category,
+    targets: f.targets || '',
+    start: f.start || '',
+    do: f.do || '',
+    reps: reps ? Number(reps[1]) : 5,
+    rest: reps && reps[2] ? Number(reps[2]) : 5,
+    pars,
+    uses: targetsUsed(f.targets || ''),
+  };
+}
+
+function targetsUsed(text) {
+  const uses = new Set();
+  for (const m of text.matchAll(/T([1-4])\s*to\s*T([1-4])/gi)) {
+    for (let i = Number(m[1]); i <= Number(m[2]); i++) uses.add('T' + i);
+  }
+  for (const m of text.matchAll(/\bT([1-4])\b/g)) uses.add('T' + m[1]);
+  return uses;
+}
+
+function parseRoutine(it) {
+  const steps = [];
+  let about = '', id = '';
+  for (const raw of it.lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    const step = line.match(/^\d+\.\s+(.+?)\s*[×x]\s*(\d+)\s*$/);
+    const bot = line.match(/Bot name:\**\s*`([^`]+)`/i);
+    if (step) steps.push({ title: step[1].trim(), reps: Number(step[2]) });
+    else if (bot) id = bot[1];
+    else if (!about) about = line;
+  }
+  return { id: id || slug(it.title), title: it.title, about, steps };
+}
+
+// Same rules as the Discord bot's /par command.
+export function parsePars(text) {
+  const parts = (text || '').trim().toLowerCase().replace(/s$/, '')
+    .split(/[,\s;/]+/).filter(Boolean);
+  if (!parts.length) throw new ParError('Give at least one par time in seconds, like 2.5 or 1.5, 3.');
+  const pars = parts.map(p => {
+    const v = Number(p.replace(/s$/, ''));
+    if (!Number.isFinite(v)) throw new ParError(`"${p}" isn't a number of seconds. Try something like 2.5.`);
+    if (v < MIN_PAR || v > MAX_PAR) throw new ParError(`Par times must be between ${MIN_PAR} and ${MAX_PAR} seconds.`);
+    return Math.round(v * 1000) / 1000;
+  });
+  if (pars.length > MAX_PARS) throw new ParError(`Up to ${MAX_PARS} par times at once.`);
+  for (let i = 1; i < pars.length; i++) {
+    if (pars[i] <= pars[i - 1]) throw new ParError('List multiple par times from shortest to longest, like 1.5, 3.');
+  }
+  return pars;
+}
+
+export function parseDelay(text) {
+  const t = (text || '').trim().toLowerCase().replace(/s$/, '');
+  if (!t || t === 'random') return [2, 4];
+  const m = t.match(/^(\d+(?:\.\d+)?)\s*(?:-|to)\s*(\d+(?:\.\d+)?)s?$/);
+  let lo, hi;
+  if (m) { lo = Number(m[1]); hi = Number(m[2]); }
+  else { lo = hi = Number(t); }
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) throw new ParError('Delay should be seconds, like 3, or a range like 2-4.');
+  if (lo > hi) [lo, hi] = [hi, lo];
+  if (lo < MIN_DELAY || hi > MAX_DELAY) throw new ParError(`Delay must be between ${MIN_DELAY} and ${MAX_DELAY} seconds.`);
+  return [lo, hi];
+}
+
+// Move every par by delta; refuse a change that would leave the allowed range.
+export function shiftPars(pars, delta) {
+  const out = pars.map(p => Math.round((p + delta) * 100) / 100);
+  if (out[0] < MIN_PAR || out[out.length - 1] > MAX_PAR) return pars;
+  return out;
+}
