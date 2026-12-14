@@ -651,13 +651,10 @@ function route(scroll = true) {
 function voiceBtn() {
   if (!voice.supported) return '';
   const on = !!state.settings.voice;
-  return `<button type="button" class="voice-btn" data-voice aria-label="Voice callouts" aria-pressed="${on}"
-    title="Voice callouts ${on ? 'on' : 'off'}">
-    <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
-      <path fill="currentColor" d="M3 9v6h4l5 4V5L7 9H3z"/>
-      <path class="v-on" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>
-      <path class="v-off" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16 9l6 6M22 9l-6 6"/>
-    </svg></button>`;
+  return `<button type="button" class="voice-switch" role="switch" data-voice aria-checked="${on}">
+    <span class="vs-label">Voice Callouts</span>
+    <span class="vs-state">${on ? 'On' : 'Off'}</span>
+    <span class="vs-track" aria-hidden="true"><span class="vs-thumb"></span></span></button>`;
 }
 function toggleVoice() {
   const on = !state.settings.voice;
@@ -666,8 +663,8 @@ function toggleVoice() {
   if (on) voice.prime(); // inside the tap, so the phone allows the next callout
   else voice.stop();
   document.querySelectorAll('[data-voice]').forEach(b => {
-    b.setAttribute('aria-pressed', String(on));
-    b.title = `Voice callouts ${on ? 'on' : 'off'}`;
+    b.setAttribute('aria-checked', String(on));
+    b.querySelector('.vs-state').textContent = on ? 'On' : 'Off';
   });
   const box = document.querySelector('#settings-form [name=voice]');
   if (box) box.checked = on;

@@ -317,19 +317,37 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 .times { color: var(--paster); }
 
 /* ---------- voice callouts on/off ---------- */
-.voice-btn {
-  flex: none; width: 60px; min-height: 60px; cursor: pointer;
-  display: grid; place-items: center;
-  background: var(--slate-2); color: var(--amber);
-  border: 2px solid color-mix(in srgb, var(--amber) 45%, var(--line)); border-radius: 6px;
+.voice-switch {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 0 16px;
+  cursor: pointer; text-align: left;
+  background: var(--slate-2); color: var(--ink);
+  border: 2px solid var(--line); border-radius: 6px;
 }
-.voice-btn[aria-pressed="false"] { color: var(--muted); border-color: var(--line); }
-.voice-btn[aria-pressed="true"] .v-off, .voice-btn[aria-pressed="false"] .v-on { display: none; }
-.cta.with-voice { display: flex; gap: 10px; }
-.cta.with-voice .voice-btn { box-shadow: 0 6px 18px rgba(0, 0, 0, .35); }
+.vs-label { flex: 1; font: 700 1.2rem/1 var(--display); }
+.vs-state { font: 700 1rem/1 var(--display); color: var(--muted); min-width: 2em; text-align: right; }
+.vs-track {
+  position: relative; flex: none; width: 56px; height: 32px; border-radius: 999px;
+  background: var(--line); transition: background .15s;
+}
+.vs-thumb {
+  position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--ink); transition: transform .15s;
+}
+.voice-switch[aria-checked="true"] { border-color: color-mix(in srgb, var(--amber) 55%, var(--line)); }
+.voice-switch[aria-checked="true"] .vs-state { color: var(--amber); }
+.voice-switch[aria-checked="true"] .vs-track { background: var(--amber); }
+.voice-switch[aria-checked="true"] .vs-thumb { transform: translateX(24px); background: var(--tape); }
+@media (prefers-reduced-motion: reduce) { .vs-track, .vs-thumb { transition: none; } }
+.cta.with-voice { display: grid; gap: 10px; }
+.cta.with-voice .voice-switch { box-shadow: 0 6px 18px rgba(0, 0, 0, .35); }
 .run-top { align-items: center; }
 .run-top > span:first-child { flex: 1; min-width: 0; }
-.run-top .voice-btn { width: 48px; min-height: 48px; }
+.run-top { flex-wrap: wrap; row-gap: 10px; }
+.run-top .voice-switch { flex-basis: 100%; min-height: 46px; padding: 0 12px; gap: 10px; }
+.run-top .vs-label { font-size: 1.05rem; }
+.run-top .vs-track { width: 46px; height: 26px; }
+.run-top .vs-thumb { width: 20px; height: 20px; top: 3px; left: 3px; }
+.run-top .voice-switch[aria-checked="true"] .vs-thumb { transform: translateX(20px); }
 
 /* ---------- DRILLS.md problems ---------- */
 .problems {
