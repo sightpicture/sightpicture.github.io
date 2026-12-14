@@ -257,6 +257,18 @@ Par for every class: **4.00s**
 |---|---|---|---|---|---|
 | 0.75 / 1.60 | 0.80 / 1.70 | 0.90 / 1.90 | 1.00 / 2.15 | 1.25 / 2.65 | 1.90 / 4.00 |
 
+### Designated target
+
+- **Targets:** Standard wall. Uses T1, T2 and T4. T2 is the designated target.
+- **Start:** Holstered, hands relaxed at sides.
+- **Do:** At the beep, draw and get 2 sight pictures on T2, 2 on T1, back to T2 for 2, 2 on T4, then 2 more on T2. Change the designated target every few reps.
+- **Reps:** 5, rest 8s between reps
+- **Bot name:** `designated`
+
+| GM | M | A | B | C | D |
+|---|---|---|---|---|---|
+| 3.20 | 3.35 | 3.75 | 4.25 | 5.35 | 8.00 |
+
 ### Unloaded table start
 
 - **Targets:** Standard wall. Uses T1. Put a table or shelf in front of you.
