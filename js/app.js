@@ -324,11 +324,13 @@ function drillStep(d, reps) {
 
 function routineRows(list) {
   return `<ul class="rows">${list.map(r => {
-    const reps = r.steps.reduce((n, s) => n + s.reps, 0);
+    const reps = r.steps.reduce((n, s) => n + (s.drill?.exercise ? 0 : s.reps), 0);
+    const strings = r.steps.reduce((n, s) => n + (s.drill?.exercise ? s.reps : 0), 0);
+    const count = [reps && `${reps} reps`, strings && `${strings} string${strings > 1 ? 's' : ''}`].filter(Boolean).join(', ');
     return `<li><a class="row" href="#/routine/${encodeURIComponent(r.id)}">
       <span class="row-main"><span class="row-title">${esc(r.title)}</span>
       <span class="row-sub">${esc(r.about)}</span></span>
-      <span class="row-count">${r.steps.length} drills<br>${reps} reps</span></a></li>`;
+      <span class="row-count">${r.steps.length} drills<br>${count}</span></a></li>`;
   }).join('')}</ul>`;
 }
 
@@ -555,7 +557,7 @@ function renderRoutineEdit(id, fromId) {
     list.innerHTML = steps.length ? steps.map((s, i) => `
       <li class="step-edit">
         <select data-i="${i}" aria-label="Drill ${i + 1}">${options(s.drillId)}</select>
-        <label class="reps-in">×<input type="number" data-reps="${i}" min="1" max="${MAX_REPS}" value="${s.reps}" aria-label="Reps for drill ${i + 1}"></label>
+        <label class="reps-in">×<input type="number" data-reps="${i}" min="1" max="${MAX_REPS}" value="${s.reps}" aria-label="${drillById(s.drillId)?.exercise ? 'Strings' : 'Reps'} for drill ${i + 1}"></label>
         <span class="step-btns">
           <button type="button" data-move="${i}" data-by="-1" aria-label="Move drill ${i + 1} up" ${i ? '' : 'disabled'}>↑</button>
           <button type="button" data-move="${i}" data-by="1" aria-label="Move drill ${i + 1} down" ${i < steps.length - 1 ? '' : 'disabled'}>↓</button>
@@ -643,6 +645,7 @@ function renderInstructions() {
         <li>A routine runs several drills in a row and pauses between them so you can set up for the next one. Press <strong>Start</strong> when ready, or <strong>Skip</strong>.</li>
       </ol>
       <p class="hint">Drills with two pars, like the bill drill, give a double beep at each par.</p>
+      <p class="hint">Some drills are exercises, not timed, like Trigger press. Each string is a run of single beeps at random gaps with no par. Press on every beep. The class buttons are grayed out there because it's the same for every class; pick Easy, Medium or Hard instead.</p>
     </section>
 
     <section id="how-par" class="howto">
@@ -947,9 +950,10 @@ function openRun(plan) {
       else if (p.phase === 'beeps') {
         const n = p.beepTimes.length;
         const heard = p.beepTimes.filter(x => x <= t).length;
+        const done = t >= p.beepTimes[n - 1] + 0.2; // after the last beep has played
         big = String(heard);
-        cap = heard >= n ? 'String done' : `Beep ${heard} of ${n}`;
-        phase = heard >= n ? 'par' : 'go';
+        cap = done ? 'String done' : `Beep ${heard} of ${n}`;
+        phase = done ? 'par' : 'go';
       }
       else if (p.phase === 'go') {
         const last = p.pars[p.pars.length - 1];

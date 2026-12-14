@@ -107,7 +107,7 @@ function parseDrill(it, category, problems) {
   if (f.beeps != null) {
     // Gap ranges, optionally named as difficulty levels: "Easy 1.5–2.5s apart, Medium 1–2s, Hard 0.5–1.5s".
     // A single unnamed range ("random 1–2s apart") is one level.
-    const n = f.beeps.match(/^\s*(\d+)/);
+    const n = f.beeps.match(/^\s*(\d+)(?![\d.\-–—])\s*(?:per\b|beeps?\b|,|$)/i);
     const count = n ? Number(n[1]) : NaN;
     const range = /(?:\b([A-Za-z]+)\s+)?(\d+(?:\.\d+)?)\s*(?:-|–|—|to)\s*(\d+(?:\.\d+)?)\s*s/gi;
     const levels = [...f.beeps.matchAll(range)].map(m => ({
@@ -124,7 +124,10 @@ function parseDrill(it, category, problems) {
   const pars = {};
   const flat = it.lines.join('\n').match(/Par for every class:\s*\**\s*([^*\n]*)/i);
   if (f.beeps != null) {
-    // no par to read
+    // An exercise has no par; say so if one was written anyway.
+    if (flat || it.lines.some(l => /^\s*\|.*\bGM\b/.test(l))) {
+      problems.push({ message: 'has a Beeps line, so it runs as an untimed exercise and its par is not used.' });
+    }
   } else if (flat) {
     const p = parCell(flat[1].trim());
     if (typeof p === 'string') problems.push({ message: `par ${p}.`, skip: true });
