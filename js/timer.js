@@ -5,16 +5,45 @@
 let ctx = null;
 
 function audio() {
-  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+  if (!ctx || ctx.state === 'closed') ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
   return ctx;
 }
 
 export const now = () => audio().currentTime;
 
+// The sound was cut off mid-run (a call, Siri, the screen locking, switching apps).
+export class AudioInterrupted extends Error {
+  constructor() { super('The sound was cut off.'); this.name = 'AudioInterrupted'; }
+}
+// The browser wouldn't turn the sound on.
+export class AudioUnavailable extends Error {
+  constructor() { super('The sound won\'t turn on.'); this.name = 'AudioUnavailable'; }
+}
+
+// iPhone (Safari 16.4+): play through the ring switch, like a music app does.
+function playbackSession() {
+  try {
+    const s = navigator.audioSession;
+    if (s && s.type !== 'playback') s.type = 'playback';
+  } catch { /* not supported here */ }
+}
+
+const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
+
 // Browsers only allow sound after a tap, so call this from the Start button.
+// Gives up after a few seconds instead of hanging, and throws AudioUnavailable.
 export async function unlock() {
-  const c = audio();
-  if (c.state !== 'running') await c.resume();
+  playbackSession();
+  let c = audio();
+  if (c.state !== 'running') await within(c.resume().catch(() => {}), 2500);
+  if (c.state !== 'running') {
+    // A context stuck after an interruption sometimes never comes back: start a fresh one.
+    Promise.resolve().then(() => c.close()).catch(() => { /* already closed */ });
+    ctx = null;
+    c = audio();
+    if (c.state !== 'running') await within(c.resume().catch(() => {}), 2500);
+  }
+  if (c.state !== 'running') throw new AudioUnavailable();
   const b = c.createBuffer(1, 1, 22050);
   const s = c.createBufferSource();
   s.buffer = b;
@@ -98,16 +127,50 @@ export const voice = {
  * onPhase gets {phase: 'announce'|'ready'|'go'|'rest', rep, reps, start?, until?, pars?}.
  * announce(rep, reps), if given, is awaited before each rep's random delay starts,
  * so a spoken callout never overlaps the start beep.
+ * fromRep starts partway through, to pick up a rep that was cut off.
+ * Rejects with AbortError when signal aborts, AudioInterrupted when the sound
+ * is cut off, and BadPars when getPars() gives something that can't be timed.
  */
-export async function runDrill({ getPars, delay, reps, rest, beep, onPhase, signal, announce }) {
+export async function runDrill({ getPars, delay, reps, rest, beep, onPhase, signal, announce, fromRep = 1 }) {
   const c = audio();
   const nodes = [];
   const stopAll = () => nodes.forEach(n => { try { n.stop(); } catch { /* already stopped */ } });
-  signal.addEventListener('abort', stopAll, { once: true });
+
+  // Everything below waits on `failed`, which rejects on Stop or when the sound is cut off.
+  let failure = null, failNow;
+  const failed = new Promise((_, reject) => {
+    failNow = e => { if (failure) return; failure = e; stopAll(); reject(e); };
+  });
+  failed.catch(() => {});
+  const onAbort = () => failNow(abortError());
+  if (signal.aborted) onAbort();
+  signal.addEventListener('abort', onAbort, { once: true });
+
+  // The audio clock stops while the sound is cut off, so a drill would wait forever.
+  // A short blip (the voice starting, a notification) is fine: every beep is on the
+  // same clock, so the gap from start beep to par beep stays exact.
+  // While the voice speaks, a phone may pause web audio on its own; that's checked once
+  // the callout ends instead, since nothing is scheduled to play during it.
+  let grace = 0, speaking = false;
+  const onState = () => {
+    clearTimeout(grace);
+    if (speaking) return;
+    if (c.state !== 'running') grace = setTimeout(() => { if (c.state !== 'running') failNow(new AudioInterrupted()); }, 500);
+  };
+  c.addEventListener('statechange', onState);
+
+  // Some phones freeze the clock but still say 'running'. Catch that too.
+  let lastClock = c.currentTime, lastWall = performance.now();
+  const stalled = () => {
+    const wall = performance.now();
+    if (c.currentTime !== lastClock) { lastClock = c.currentTime; lastWall = wall; return false; }
+    return wall - lastWall > 1500;
+  };
 
   const waitUntil = t => new Promise((resolve, reject) => {
     const tick = () => {
-      if (signal.aborted) return reject(abortError());
+      if (failure) return reject(failure);
+      if (stalled()) { failNow(new AudioInterrupted()); return reject(failure); }
       const left = t - c.currentTime;
       if (left <= 0) return resolve();
       setTimeout(tick, Math.max(4, Math.min(50, left * 1000 - 8)));
@@ -115,34 +178,56 @@ export async function runDrill({ getPars, delay, reps, rest, beep, onPhase, sign
     tick();
   });
 
-  const abortable = p => Promise.race([p, new Promise((_, reject) => {
-    if (signal.aborted) reject(abortError());
-    signal.addEventListener('abort', () => reject(abortError()), { once: true });
-  })]);
+  const checkPars = pars => {
+    if (!Array.isArray(pars) || !pars.length || !pars.every((p, i) => Number.isFinite(p) && p > 0 && (!i || p > pars[i - 1]))) {
+      const e = new Error('This drill has no par time the timer can use.');
+      e.name = 'BadPars';
+      throw e;
+    }
+    return pars;
+  };
 
   const [lo, hi] = delay;
-  let t = c.currentTime + (announce ? 0.2 : 1.0); // a moment to get set after pressing Start
-  for (let rep = 1; rep <= reps; rep++) {
-    if (announce) {
-      await waitUntil(t);
-      onPhase({ phase: 'announce', rep, reps });
-      await abortable(announce(rep, reps));
-      t = c.currentTime + 0.3;
+  if (!(Number.isFinite(lo) && Number.isFinite(hi) && lo >= 0 && hi >= lo)) throw new RangeError('Bad start delay');
+  try {
+    if (c.state !== 'running') throw new AudioInterrupted();
+    let t = c.currentTime + (announce ? 0.2 : 1.0); // a moment to get set after pressing Start
+    for (let rep = Math.max(1, fromRep); rep <= reps; rep++) {
+      if (announce) {
+        await waitUntil(t);
+        onPhase({ phase: 'announce', rep, reps });
+        speaking = true;
+        try { await Promise.race([announce(rep, reps), failed]); } finally { speaking = false; }
+        if (failure) throw failure;
+        // The clock may have paused while the voice spoke: start the stall check afresh,
+        // and give a paused clock the same grace as any other blip.
+        lastClock = c.currentTime; lastWall = performance.now();
+        if (c.state !== 'running') {
+          c.resume().catch(() => {});
+          onState();
+        }
+        t = c.currentTime + 0.3;
+      }
+      const pars = checkPars(getPars());
+      const start = t + lo + Math.random() * (hi - lo);
+      nodes.length = 0; // last rep's beeps have all played
+      nodes.push(...startBeep(start, beep));
+      for (const p of pars) nodes.push(...parBeep(start + p, beep));
+      onPhase({ phase: 'ready', rep, reps, pars, start });
+      await waitUntil(start);
+      onPhase({ phase: 'go', rep, reps, pars, start });
+      const end = start + pars[pars.length - 1] + PAR_LEN;
+      await waitUntil(end + 0.4);
+      if (rep < reps) {
+        t = end + rest;
+        onPhase({ phase: 'rest', rep, reps, until: t });
+        await waitUntil(t);
+      }
     }
-    const pars = getPars();
-    const start = t + lo + Math.random() * (hi - lo);
-    nodes.push(...startBeep(start, beep));
-    for (const p of pars) nodes.push(...parBeep(start + p, beep));
-    onPhase({ phase: 'ready', rep, reps, pars, start });
-    await waitUntil(start);
-    onPhase({ phase: 'go', rep, reps, pars, start });
-    const end = start + pars[pars.length - 1] + PAR_LEN;
-    await waitUntil(end + 0.4);
-    if (rep < reps) {
-      t = end + rest;
-      onPhase({ phase: 'rest', rep, reps, until: t });
-      await waitUntil(t);
-    }
+  } finally {
+    clearTimeout(grace);
+    signal.removeEventListener('abort', onAbort);
+    c.removeEventListener('statechange', onState);
+    if (failure) stopAll();
   }
-  signal.removeEventListener('abort', stopAll);
 }

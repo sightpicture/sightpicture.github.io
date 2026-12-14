@@ -2,13 +2,48 @@ import { parseDrills, CLASSES, parsePars, parseDelay, shiftPars, ParError, MAX_R
 import { unlock, runDrill, testBeep, now, voice } from './timer.js';
 
 // ---------- storage ----------
+// Saving can fail (private browsing, storage full). Say so once, and keep going:
+// the change still lasts until the app is closed.
+let saveWarned = false;
+const unsaved = new Map(); // values the phone wouldn't save, kept for this visit
 const store = {
   get(k, d) {
+    if (unsaved.has(k)) return unsaved.get(k);
     try { const v = localStorage.getItem('df:' + k); return v == null ? d : JSON.parse(v); }
     catch { return d; }
   },
-  set(k, v) { localStorage.setItem('df:' + k, JSON.stringify(v)); },
+  set(k, v) {
+    try { localStorage.setItem('df:' + k, JSON.stringify(v)); unsaved.delete(k); return true; }
+    catch {
+      unsaved.set(k, v);
+      if (!saveWarned) {
+        saveWarned = true;
+        notice('Couldn\'t save on this phone. Private browsing or full storage? Your changes last until you close the app.', { timeout: 9000 });
+      }
+      return false;
+    }
+  },
 };
+
+// ---------- notices: a bar at the top of the screen ----------
+function notice(text, { action, onAction, timeout } = {}) {
+  let bar = document.getElementById('notice');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'notice';
+    bar.setAttribute('role', 'status');
+    document.body.append(bar);
+  }
+  clearTimeout(bar._t);
+  bar.innerHTML = `<span class="notice-text">${esc(text)}</span>
+    ${action ? `<button type="button" class="notice-act">${esc(action)}</button>` : ''}
+    <button type="button" class="notice-x" aria-label="Dismiss">✕</button>`;
+  bar.hidden = false;
+  const hide = () => { bar.hidden = true; };
+  bar.querySelector('.notice-x').onclick = hide;
+  if (action) bar.querySelector('.notice-act').onclick = () => { hide(); onAction(); };
+  if (timeout) bar._t = setTimeout(hide, timeout);
+}
 
 const state = {
   book: null,          // what DRILLS.md says
@@ -57,11 +92,13 @@ const drillById = id => state.drills.find(d => d.id === id);
 const routineById = id => state.routines.find(r => r.id === id);
 const customDrill = id => state.custom.drills.find(c => c.id === id);
 
-function bookPars(d) { return d.pars[cls()] || d.pars.GM || [1]; }
+// DRILLS.md is checked when it loads, so every drill here has a par for all six classes.
+function bookPars(d) { return d.pars[cls()]; }
+const goodPars = p => Array.isArray(p) && p.length > 0 && p.every(x => Number.isFinite(x) && x > 0);
 function parFor(d) {
-  if (d.custom) return customDrill(d.id)?.par || d.pars.GM;
+  if (d.custom) { const p = customDrill(d.id)?.par; return goodPars(p) ? p : d.pars.GM; }
   const mine = store.get('pars', {})[`${d.id}:${cls()}`];
-  return mine || bookPars(d);
+  return goodPars(mine) ? mine : bookPars(d);
 }
 function setPar(d, pars) {
   if (d.custom) {
@@ -146,6 +183,18 @@ function classHint() {
   return state.cls ? '' : `<p class="hint">Pars below are for class B. Tap your class at the top to set them for you.</p>`;
 }
 
+// Mistakes found in DRILLS.md, so whoever edits it can fix them.
+function problemsNote() {
+  const list = state.book.problems;
+  if (!list.length) return '';
+  const skipped = new Set(list.filter(p => p.skipped).map(p => p.title)).size;
+  return `<details class="problems">
+    <summary>DRILLS.md has ${list.length} problem${list.length > 1 ? 's' : ''}${skipped
+      ? `. ${skipped} drill${skipped > 1 ? 's are' : ' is'} hidden until fixed` : ''}</summary>
+    <ul>${list.map(p => `<li><strong>${esc(p.title)}:</strong> ${esc(p.message)}${p.skipped ? ' <em>Hidden.</em>' : ''}</li>`).join('')}</ul>
+  </details>`;
+}
+
 function drillRows(list) {
   return `<ul class="rows">${list.map(d => {
     const mine = parFor(d), changed = !d.custom && !same(mine, bookPars(d));
@@ -164,7 +213,7 @@ function renderDrills() {
     g.drills.push(d);
   }
   const mine = state.drills.filter(d => d.custom);
-  view(classHint() + `
+  view(classHint() + problemsNote() + `
     <section class="group">
       <div class="group-head"><h2 class="group-name">${MY_DRILLS}</h2>
         <a class="small-btn" href="#/drill-edit/new">New drill</a></div>
@@ -203,7 +252,7 @@ function renderDrill(id) {
     <p class="actions">${d.custom
       ? `<a class="small-btn" href="#/drill-edit/${encodeURIComponent(d.id)}">Edit drill</a>`
       : `<a class="small-btn" href="#/drill-edit/new/${encodeURIComponent(d.id)}">Copy to ${MY_DRILLS}</a>`}</p>
-    <div class="cta"><button type="button" class="go" data-start>Start drill</button></div>`);
+    <div class="cta${voice.supported ? ' with-voice' : ''}">${voiceBtn()}<button type="button" class="go" data-start>Start drill</button></div>`);
   $('#view').onclick = e => {
     const adj = e.target.closest('[data-adj]');
     if (adj) { setPar(d, shiftPars(parFor(d), Number(adj.dataset.adj))); return renderDrill(id); }
@@ -263,7 +312,7 @@ function renderRoutine(id) {
     <p class="actions">${r.custom
       ? `<a class="small-btn" href="#/routine-edit/${encodeURIComponent(r.id)}">Edit routine</a>`
       : `<a class="small-btn" href="#/routine-edit/new/${encodeURIComponent(r.id)}">Copy to My routines</a>`}</p>
-    <div class="cta"><button type="button" class="go" data-start>Start routine</button></div>`);
+    <div class="cta${voice.supported ? ' with-voice' : ''}">${voiceBtn()}<button type="button" class="go" data-start>Start routine</button></div>`);
   $('#view').onclick = e => {
     if (!e.target.closest('[data-start]')) return;
     const steps = r.steps.filter(s => s.drill).map(s => drillStep(s.drill, s.reps));
@@ -425,7 +474,9 @@ function renderRoutineEdit(id, fromId) {
     if (!g) groups.push(g = { name: d.category, drills: [] });
     g.drills.push(d);
   }
-  const options = sel => groups.map(g => `<optgroup label="${esc(g.name)}">${g.drills.map(d =>
+  // A step whose drill was deleted says so, instead of looking like the first drill in the list.
+  const options = sel => (drillById(sel) ? '' : `<option value="${esc(sel)}" selected disabled>Deleted drill: pick another</option>`)
+    + groups.map(g => `<optgroup label="${esc(g.name)}">${g.drills.map(d =>
     `<option value="${esc(d.id)}" ${d.id === sel ? 'selected' : ''}>${esc(d.title)}</option>`).join('')}</optgroup>`).join('');
 
   view(`
@@ -470,6 +521,7 @@ function renderRoutineEdit(id, fromId) {
     if (!b) return;
     if (b.dataset.add != null) {
       const d = state.drills[0];
+      if (!d) return;
       steps.push({ drillId: d.id, reps: Math.min(d.reps, 5) });
       drawSteps();
       list.lastElementChild.querySelector('select').focus();
@@ -494,7 +546,10 @@ function renderRoutineEdit(id, fromId) {
       const title = String(f.get('title')).trim();
       if (!title) throw new ParError('Give the routine a name.');
       if (!steps.length) throw new ParError('Add at least one drill.');
-      steps.forEach((s, i) => { s.reps = intIn(s.reps, 1, MAX_REPS, `Reps for drill ${i + 1}`); });
+      steps.forEach((s, i) => {
+        if (!drillById(s.drillId)) throw new ParError(`Drill ${i + 1} was deleted. Pick another drill or remove it.`);
+        s.reps = intIn(s.reps, 1, MAX_REPS, `Reps for drill ${i + 1}`);
+      });
       const next = { title, about: String(f.get('about')).trim(), steps: steps.map(s => ({ drillId: s.drillId, reps: s.reps })) };
       let saved = raw;
       if (raw) Object.assign(raw, next);
@@ -519,12 +574,12 @@ function renderInstructions() {
       <a href="#/instructions/phone">Phone tips</a>
     </nav>
 
-    <section id="wall" class="howto">
+    <section id="how-wall" class="howto">
       <h3>Set up the wall</h3>
       <div class="prose">${md(state.book.wall)}</div>
     </section>
 
-    <section id="run" class="howto">
+    <section id="how-run" class="howto">
       <h3>Run a drill</h3>
       <ol class="prose">
         <li>Tap your USPSA class at the top. Every par is set for that class. Not classified yet? Start at C or D.</li>
@@ -537,14 +592,14 @@ function renderInstructions() {
       <p class="hint">Drills with two pars, like the bill drill, give a double beep at each par.</p>
     </section>
 
-    <section id="par" class="howto">
+    <section id="how-par" class="howto">
       <h3>Set your par</h3>
       <div class="prose">${md(state.book.howto)}</div>
       <p class="hint">Use −0.1 and +0.1 on the drill page, or while it runs: the change applies from the next rep.
         Your par is saved for that drill and class. <strong>Reset</strong> puts the book par back.</p>
     </section>
 
-    <section id="mine" class="howto">
+    <section id="how-mine" class="howto">
       <h3>Your own drills and routines</h3>
       <ul class="prose">
         <li><strong>New drill</strong> at the top of Drills makes one from scratch. Or open any drill and tap <strong>Copy to My drills</strong> to start from it.</li>
@@ -554,12 +609,12 @@ function renderInstructions() {
       </ul>
     </section>
 
-    <section id="phone" class="howto">
+    <section id="how-phone" class="howto">
       <h3>Phone tips</h3>
       <ul class="prose">
         <li><strong>Install it:</strong> Android Chrome menu, then Add to Home screen. iPhone Safari Share, then Add to Home Screen. It then works with no signal.</li>
         <li><strong>No sound on iPhone?</strong> Turn the ring switch off silent, and turn the volume up.</li>
-        <li><strong>Settings</strong> (gear, top right): start delay, soft or sharp beep, volume, and voice callouts on or off.</li>
+        <li><strong>Settings</strong> (gear, top right): start delay, soft or sharp beep, volume, and voice callouts on or off. The speaker button next to <strong>Start</strong>, and on the run screen, turns voice callouts on or off in one tap.</li>
         <li>On a computer it works in any browser too.</li>
       </ul>
     </section>`);
@@ -585,18 +640,49 @@ function route(scroll = true) {
     routines: renderRoutines, routine: () => renderRoutine(id), 'routine-edit': () => renderRoutineEdit(id, id2),
     timer: renderTimer, instructions: renderInstructions, wall: renderInstructions,
   }[name] || renderDrills)();
-  const section = tab === 'instructions' && id && document.getElementById(id);
+  const section = tab === 'instructions' && id && document.getElementById('how-' + id);
   if (section) section.scrollIntoView({ block: 'start' });
   else if (scroll && location.hash !== lastHash) window.scrollTo(0, 0);
   lastHash = location.hash;
 }
 
+// ---------- voice callouts on/off, one tap ----------
+// The same setting as the checkbox in Settings. Takes effect from the next callout.
+function voiceBtn() {
+  if (!voice.supported) return '';
+  const on = !!state.settings.voice;
+  return `<button type="button" class="voice-btn" data-voice aria-label="Voice callouts" aria-pressed="${on}"
+    title="Voice callouts ${on ? 'on' : 'off'}">
+    <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+      <path fill="currentColor" d="M3 9v6h4l5 4V5L7 9H3z"/>
+      <path class="v-on" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>
+      <path class="v-off" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16 9l6 6M22 9l-6 6"/>
+    </svg></button>`;
+}
+function toggleVoice() {
+  const on = !state.settings.voice;
+  state.settings = { ...state.settings, voice: on };
+  store.set('settings', state.settings);
+  if (on) voice.prime(); // inside the tap, so the phone allows the next callout
+  else voice.stop();
+  document.querySelectorAll('[data-voice]').forEach(b => {
+    b.setAttribute('aria-pressed', String(on));
+    b.title = `Voice callouts ${on ? 'on' : 'off'}`;
+  });
+  const box = document.querySelector('#settings-form [name=voice]');
+  if (box) box.checked = on;
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-voice]')) toggleVoice(); });
+
 // ---------- run screen ----------
 function keepAwake() {
   let lock = null, live = true;
   const get = async () => {
-    try { if (live && 'wakeLock' in navigator && document.visibilityState === 'visible') lock = await navigator.wakeLock.request('screen'); }
-    catch { /* not allowed; the screen may dim */ }
+    try {
+      if (!live || !('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+      const l = await navigator.wakeLock.request('screen');
+      if (live) lock = l; else l.release().catch(() => {}); // closed while asking
+    } catch { /* not allowed; the screen may dim */ }
   };
   const onVis = () => { if (document.visibilityState === 'visible') get(); };
   document.addEventListener('visibilitychange', onVis);
@@ -606,7 +692,7 @@ function keepAwake() {
 
 function openRun(plan) {
   const el = $('#run');
-  const run = { step: 0, ctrl: null, phase: null, raf: 0, shown: '' };
+  const run = { step: 0, ctrl: null, phase: null, raf: 0, shown: '', starting: null };
   history.pushState({ run: true }, '');
   el.hidden = false;
   document.body.classList.add('running');
@@ -633,7 +719,11 @@ function openRun(plan) {
   function screen(html, handlers) {
     cancelAnimationFrame(run.raf);
     el.innerHTML = html;
+    el.querySelector('.run-top')?.insertAdjacentHTML('beforeend', voiceBtn());
+    const shownAt = performance.now();
     el.onclick = e => {
+      // The second tap of a double tap would land on this new screen's buttons (like Stop).
+      if (performance.now() - shownAt < 400) return;
       const b = e.target.closest('[data-act]');
       if (b && handlers[b.dataset.act]) handlers[b.dataset.act]();
     };
@@ -691,11 +781,48 @@ function openRun(plan) {
     if (!stopped) say(routine ? 'Routine done.' : 'Drill done.');
   }
 
-  async function go() {
+  // The sound was cut off mid-drill (a call, Siri, the screen locking). Pick up the same rep.
+  function paused(rep) {
+    const s = plan.steps[run.step];
+    screen(`
+      <div class="run-top"><span>${esc(s.title)}</span><span>Rep ${rep} of ${s.reps}</span></div>
+      <div class="next">
+        <p class="next-head">Paused</p>
+        <h2 class="title">The sound was cut off</h2>
+        <p class="lede">A call, Siri, locking the screen or switching apps stops the beeps. Tap Resume to run rep ${rep} again.</p>
+      </div>
+      <div class="run-actions">
+        <button type="button" class="ghost" data-act="close">${plan.routine ? 'End routine' : 'Close'}</button>
+        <button type="button" class="go" data-act="resume" data-focus>Resume</button>
+      </div>`, {
+      close: () => close(),
+      resume: () => go(rep),
+    });
+  }
+
+  function problem(heading, text, retryRep) {
+    screen(`
+      <div class="run-top"><span>${esc(plan.title)}</span><span></span></div>
+      <div class="next">
+        <p class="next-head">${esc(heading)}</p>
+        <p class="lede">${esc(text)}</p>
+      </div>
+      <div class="run-actions">
+        <button type="button" class="ghost" data-act="close" ${retryRep ? '' : 'data-focus'}>Close</button>
+        ${retryRep ? '<button type="button" class="go" data-act="retry" data-focus>Try again</button>' : ''}
+      </div>`, {
+      close: () => close(),
+      retry: () => go(retryRep),
+    });
+  }
+
+  async function go(fromRep = 1) {
+    // A second tap while the sound is still turning on. (If that start was stopped, go ahead.)
+    if (run.starting && !run.starting.signal.aborted) return;
     const s = plan.steps[run.step];
     if (talk()) voice.prime(); // must happen inside the tap, before any await
-    await unlock();
-    run.ctrl = new AbortController();
+    run.ctrl?.abort();
+    const ctrl = run.ctrl = run.starting = new AbortController();
     run.phase = null;
     run.shown = '';
     screen(`
@@ -714,23 +841,34 @@ function openRun(plan) {
       </div>`, {
       down: () => { s.adjust(-0.1); showPar(); },
       up: () => { s.adjust(0.1); showPar(); },
-      stop: () => { run.ctrl.abort(); voice.stop(); plan.routine ? upNext('Stopped. Run it again or move on', false) : finished(true); },
+      stop: () => { ctrl.abort(); voice.stop(); plan.routine ? upNext('Stopped. Run it again or move on', false) : finished(true); },
     });
     // A par change applies from the next rep's start beep.
     const showPar = () => { el.querySelector('.run-par strong').textContent = fmtPars(s.getPars()); };
     draw();
     try {
+      try { await unlock(); } finally { if (run.starting === ctrl) run.starting = null; }
+      if (ctrl.signal.aborted) return; // stopped or closed while the sound turned on
       await runDrill({
-        getPars: s.getPars, delay: delayRange(), reps: s.reps, rest: s.rest,
-        beep: beepOpts(), signal: run.ctrl.signal, onPhase: p => { run.phase = p; },
-        announce: talk() ? (rep, reps) => voice.say(
+        getPars: s.getPars, delay: delayRange(), reps: s.reps, rest: s.rest, fromRep,
+        beep: beepOpts(), signal: ctrl.signal, onPhase: p => { run.phase = p; },
+        // Checked at every rep, so the speaker button takes effect from the next callout.
+        announce: voice.supported ? (rep, reps) => (!talk() ? Promise.resolve() : voice.say(
           rep === 1 ? `${s.title}. ${reps > 1 ? `${reps} reps. ` : ''}Standby.`
-            : rep === reps ? 'Last rep. Standby.' : `Rep ${rep}. Standby.`) : null,
+            : rep === reps ? 'Last rep. Standby.' : `Rep ${rep}. Standby.`)) : null,
       });
     } catch (e) {
-      if (e.name === 'AbortError') return;
+      if (e.name === 'AbortError' || ctrl.signal.aborted) return;
+      ctrl.abort();
+      voice.stop();
+      if (e.name === 'AudioInterrupted') return paused(run.phase?.rep || fromRep);
+      if (e.name === 'AudioUnavailable') {
+        return problem('No sound', 'The phone wouldn\'t turn the sound on. Tap Try again. If it still won\'t, close the app fully and reopen it.', run.phase?.rep || fromRep);
+      }
+      if (e.name === 'BadPars') return problem('Can\'t time this drill', `${s.title} has no par time the timer can use. Fix its par, then start it again.`);
       throw e;
     }
+    if (ctrl.signal.aborted) return;
     if (plan.routine) advance(); else finished();
   }
 
@@ -789,42 +927,48 @@ function openSettings() {
       <button type="button" class="ghost danger" data-clear>Reset all my pars to the book</button>
       <p class="error" role="alert" hidden></p>
       <div class="dialog-actions">
-        <button value="cancel" class="ghost" formnovalidate>Cancel</button>
-        <button value="save" class="go" data-save>Save</button>
+        <button type="button" class="ghost" data-cancel>Cancel</button>
+        <button type="submit" class="go">Save</button>
       </div>
     </form>`;
   const form = $('#settings-form');
+  const err = $('.error', form);
   const read = () => {
     const f = new FormData(form);
     return { delay: String(f.get('delay')).trim() || '2-4', pitch: f.get('pitch'), volume: Number(f.get('volume')),
       voice: f.get('voice') === 'on' };
   };
+  const fail = text => { err.textContent = text; err.hidden = false; };
   form.onclick = e => {
+    if (e.target.closest('[data-cancel]')) { dlg.close(); return; }
     if (e.target.closest('[data-test]')) {
       const r = read();
-      if (r.voice && voice.supported) { voice.prime(); voice.say('Rep 1. Standby.').then(() => testBeep({ freq: r.pitch === 'sharp' ? 3000 : 1000, vol: r.volume })); }
-      else testBeep({ freq: r.pitch === 'sharp' ? 3000 : 1000, vol: r.volume });
+      const talkToo = r.voice && voice.supported;
+      err.hidden = true;
+      if (talkToo) voice.prime();
+      unlock() // starts inside the tap, which phones require
+        .then(() => talkToo && voice.say('Rep 1. Standby.'))
+        .then(() => testBeep({ freq: r.pitch === 'sharp' ? 3000 : 1000, vol: r.volume }))
+        .catch(() => fail('The phone wouldn\'t turn the sound on. Try again, or close the app fully and reopen it.'));
     }
     if (e.target.closest('[data-clear]') && confirm('Reset every par you changed back to the book par for its class?')) {
       store.set('pars', {});
       e.target.closest('[data-clear]').textContent = 'All pars reset';
     }
-    if (e.target.closest('[data-save]')) {
-      e.preventDefault();
-      const next = read();
-      try {
-        const [lo, hi] = parseDelay(next.delay);
-        next.delay = lo === hi ? String(lo) : `${lo}-${hi}`;
-      } catch (ex) {
-        $('.error', form).textContent = ex.message;
-        $('.error', form).hidden = false;
-        return;
-      }
-      state.settings = next;
-      store.set('settings', next);
-      dlg.close();
-      route(false);
+  };
+  // Save is the form's only submit button, so Enter in the delay box saves too.
+  form.onsubmit = e => {
+    e.preventDefault();
+    const next = read();
+    try {
+      const [lo, hi] = parseDelay(next.delay);
+      next.delay = lo === hi ? String(lo) : `${lo}-${hi}`;
+    } catch (ex) {
+      return fail(ex.message);
     }
+    state.settings = next;
+    store.set('settings', next);
+    dlg.close();
   };
   dlg.onclose = () => route(false);
   dlg.showModal();
@@ -840,6 +984,7 @@ async function start() {
     if (!res.ok) throw new Error(res.status);
     state.book = parseDrills(await res.text());
     rebuild();
+    for (const p of state.book.problems) console.warn(`DRILLS.md: ${p.title}: ${p.message}`);
   } catch {
     view(`<p class="hint">Couldn't load the drill list. Check your connection, then reopen the app.</p>`);
     return;
@@ -849,6 +994,29 @@ async function start() {
 
 start();
 
+// Offline support. A new version downloads in the background as a full set,
+// then waits until you tap Reload, so the app never mixes old and new files.
 if ('serviceWorker' in navigator) {
-  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  addEventListener('load', async () => {
+    let reg;
+    try { reg = await navigator.serviceWorker.register('sw.js'); } catch { return; }
+    let asked = false;
+    const offer = w => {
+      if (!w || !navigator.serviceWorker.controller) return; // first install: nothing old to replace
+      notice('Update available.', {
+        action: 'Tap to reload',
+        onAction: () => { asked = true; w.postMessage('skip-waiting'); },
+      });
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (asked) location.reload(); });
+    if (reg.waiting) offer(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing;
+      w?.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); });
+    });
+    // An installed app can stay open for days: look for a new version when it comes back.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') reg.update().catch(() => {});
+    });
+  });
 }

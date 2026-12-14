@@ -1,7 +1,18 @@
-// Offline support. Serves the saved copy right away and fetches a fresh one
-// in the background, so edits to DRILLS.md show up on the next open.
-// Bump VERSION when you add or rename a file in FILES.
-const VERSION = 'dryfire-v2';
+// Offline support, updated as a whole set so the app never mixes old and new files.
+//
+// Install downloads every file in FILES into a cache named VERSION. The app is then
+// served from that cache only. A new version installs alongside the old one and waits;
+// the page shows "Update available" and swaps to it when tapped.
+//
+// Bump VERSION whenever you change sw.js or any file in FILES, except DRILLS.md.
+// Without a bump, phones keep the version they have.
+// DRILLS.md is the exception: it's fetched fresh each time the app opens (the saved
+// copy is used offline), so drill edits show up without a version bump.
+//
+// This worker sits at the site root, but it only handles this app's own files.
+// Anything else on sightpicture.github.io goes straight to the network.
+const VERSION = 'dryfire-v3';
+const PREFIX = 'dryfire-';
 const FILES = [
   './',
   'index.html',
@@ -17,29 +28,81 @@ const FILES = [
   'icons/icon-maskable-512.png',
   'icons/apple-touch-icon.png',
 ];
+const DATA = 'DRILLS.md';
+
+const ROOT = new URL('./', self.location);
+const keyFor = f => new URL(f, ROOT).href;
+// Path on the site -> cache key, for this app's files only.
+const OWN = new Map(FILES.map(f => [new URL(f, ROOT).pathname, keyFor(f)]));
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    // sw.js changed but VERSION didn't: keep the set that's already saved and in use.
+    // Downloading into it would mix versions, which is what this worker is here to stop.
+    if (await caches.has(VERSION)) return;
+    const cache = await caches.open(VERSION);
+    try {
+      await Promise.all(FILES.map(async f => {
+        // ?v= gets past GitHub's CDN cache, cache: 'reload' past the browser's.
+        const res = await fetch(new Request(`${f}?v=${VERSION}`, { cache: 'reload' }));
+        if (!res.ok) throw new Error(`${f}: ${res.status}`);
+        await cache.put(keyFor(f), res);
+      }));
+    } catch (err) {
+      await caches.delete(VERSION); // a half set is never used
+      throw err;
+    }
+    // Normally no skipWaiting: the old version keeps running until the page asks.
+    // Versions 1 and 2 can't ask (their page has no update button), so take over
+    // from them now. Their page already has all its files loaded, so nothing mixes.
+    const old = await caches.keys();
+    if (old.some(k => /^dryfire-v[12]$/.test(k))) await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('message', e => {
+  if (e.data === 'skip-waiting') self.skipWaiting();
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
-      .then(() => self.clients.claim()),
-  );
+  e.waitUntil((async () => {
+    const keys = await caches.keys();
+    // Only this app's old caches. Other tools on the site keep theirs.
+    await Promise.all(keys.filter(k => k.startsWith(PREFIX) && k !== VERSION).map(k => caches.delete(k)));
+    await self.clients.claim();
+  })());
 });
 
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
-  e.respondWith((async () => {
-    const cache = await caches.open(VERSION);
-    const saved = await cache.match(req, { ignoreSearch: true });
-    const fresh = fetch(req)
-      .then(res => { if (res.ok) cache.put(req, res.clone()); return res; })
-      .catch(() => saved || Response.error());
-    if (saved) { e.waitUntil(fresh.catch(() => {})); return saved; }
-    return fresh;
-  })());
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== location.origin) return;
+  const key = OWN.get(url.pathname);
+  if (!key) return; // not one of ours: the browser fetches it as usual
+  e.respondWith(key === keyFor(DATA) ? freshData(e, req, key) : saved(req, key));
 });
+
+// App files: always this version's copy, so they all match.
+async function saved(req, key) {
+  const hit = await caches.match(key, { cacheName: VERSION });
+  if (hit) return hit;
+  return fetch(req); // cache was cleared by the browser: fall back to the network
+}
+
+// DRILLS.md: the network copy when it comes quickly, else the saved one.
+// A network copy that arrives late is still saved for next time.
+function freshData(e, req, key) {
+  const net = fetch(req);
+  e.waitUntil(net.then(async res => {
+    if (!res.ok) return;
+    const copy = res.clone(); // before the page starts reading the body
+    await (await caches.open(VERSION)).put(key, copy);
+  }).catch(() => {}));
+  return (async () => {
+    const timeout = new Promise(r => setTimeout(r, 2000, null)); // weak signal: don't keep them waiting
+    const res = await Promise.race([net, timeout]).catch(() => null);
+    if (res && res.ok) return res;
+    return (await caches.match(key, { cacheName: VERSION })) || res || Response.error();
+  })();
+}

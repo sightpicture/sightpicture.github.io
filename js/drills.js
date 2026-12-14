@@ -11,9 +11,12 @@ export const MAX_REPS = 20, MAX_REST = 120;
 
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
+// Returns { title, sections, drills, routines, wall, howto, problems }.
+// problems lists every mistake found, as { title, message, skipped }. A drill whose
+// pars can't be used is left out of drills (skipped: true) rather than run with a bad par.
 export function parseDrills(md) {
   const lines = md.replace(/\r/g, '').split('\n');
-  const doc = { title: '', sections: [], drills: [], routines: [] };
+  const doc = { title: '', sections: [], drills: [], routines: [], problems: [] };
   let section = null, item = null;
   for (const line of lines) {
     if (line.startsWith('# ')) { doc.title = line.slice(2).trim(); continue; }
@@ -32,16 +35,35 @@ export function parseDrills(md) {
     else if (section) section.body.push(line);
   }
 
+  const ids = new Set();
+  const skipped = new Set();
   for (const s of doc.sections) {
     for (const it of s.items) {
-      if (/^routines?$/i.test(s.name)) doc.routines.push(parseRoutine(it));
-      else doc.drills.push(parseDrill(it, s.name));
+      if (/^routines?$/i.test(s.name)) { doc.routines.push(parseRoutine(it)); continue; }
+      const problems = [];
+      const d = parseDrill(it, s.name, problems);
+      if (ids.has(d.id)) problems.push({ message: `Bot name \`${d.id}\` is used by another drill too. Each drill needs its own.`, skip: true });
+      const skip = problems.some(p => p.skip);
+      for (const p of problems) doc.problems.push({ title: d.title, message: p.message, skipped: skip });
+      if (skip) { skipped.add(d.title.toLowerCase()); continue; }
+      ids.add(d.id);
+      doc.drills.push(d);
     }
   }
 
   const byTitle = new Map(doc.drills.map(d => [d.title.toLowerCase(), d]));
   for (const r of doc.routines) {
-    for (const step of r.steps) step.drill = byTitle.get(step.title.toLowerCase()) || null;
+    for (const step of r.steps) {
+      step.drill = byTitle.get(step.title.toLowerCase()) || null;
+      if (!step.drill) {
+        doc.problems.push({
+          title: r.title, skipped: false,
+          message: skipped.has(step.title.toLowerCase())
+            ? `step "${step.title}" is hidden (see above), so the routine skips it.`
+            : `step "${step.title}" doesn't match any drill title, so the routine skips it.`,
+        });
+      }
+    }
   }
   doc.wall = sectionText(doc, /wall/i);
   doc.howto = sectionText(doc, /how to use/i);
@@ -53,30 +75,69 @@ function sectionText(doc, re) {
   return s ? s.body.join('\n').trim() : '';
 }
 
-function parseDrill(it, category) {
+// One par cell, like "1.25" or "0.75 / 1.60". Returns the pars, or a reason they can't be used.
+function parCell(text) {
+  const parts = text.replace(/\*/g, '').split('/').map(x => x.trim().replace(/s$/i, ''));
+  if (parts.some(p => !/^\d+(\.\d+)?$/.test(p))) return `"${text}" isn't a number of seconds`;
+  const pars = parts.map(Number);
+  if (pars.some(p => p < MIN_PAR || p > MAX_PAR)) return `"${text}" is outside ${MIN_PAR} to ${MAX_PAR} seconds`;
+  if (pars.length > MAX_PARS) return `"${text}" has more than ${MAX_PARS} pars`;
+  if (pars.some((p, i) => i && p <= pars[i - 1])) return `"${text}" should go from shortest to longest`;
+  return pars;
+}
+
+// Adds to problems; a problem with skip: true means the drill can't be run.
+function parseDrill(it, category, problems) {
   const f = {};
   for (const line of it.lines) {
     const m = line.match(/^\s*-\s*\*\*(.+?):\*\*\s*(.*)$/);
     if (m) f[m[1].trim().toLowerCase()] = m[2].trim();
   }
   const reps = (f.reps || '').match(/(\d+)(?:.*?rest\s*([\d.]+)\s*s)?/i);
-  const id = ((f['bot name'] || '').match(/`([^`]+)`/) || [])[1] || slug(it.title);
+
+  // Saved pars are kept under the id, so it must not change when the title does.
+  let id = ((f['bot name'] || '').match(/`([^`]+)`/) || [])[1];
+  if (!id) {
+    id = slug(it.title);
+    problems.push({ message: `no Bot name, so its id comes from the title ("${id}"). Renaming it would lose everyone's saved pars. Give it a Bot name line.` });
+  }
 
   const pars = {};
-  const flat = it.lines.join('\n').match(/Par for every class:\s*\**\s*([\d.]+)/i);
+  const flat = it.lines.join('\n').match(/Par for every class:\s*\**\s*([^*\n]*)/i);
   if (flat) {
-    for (const c of CLASSES) pars[c] = [Number(flat[1])];
+    const p = parCell(flat[1].trim());
+    if (typeof p === 'string') problems.push({ message: `par ${p}.`, skip: true });
+    else for (const c of CLASSES) pars[c] = p;
   } else {
     const rows = it.lines.filter(l => l.trim().startsWith('|'));
     const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
     const header = rows.find(r => cells(r).includes('GM'));
     const values = header && rows[rows.indexOf(header) + 2];
-    if (header && values) {
+    if (!header || !values) {
+      problems.push({ message: 'no par table and no "Par for every class" line.', skip: true });
+    } else {
       const h = cells(header), v = cells(values);
+      const missing = CLASSES.filter(c => !h.includes(c) || !v[h.indexOf(c)]);
+      if (missing.length) problems.push({ message: `no par for class ${missing.join(', ')}.`, skip: true });
       h.forEach((c, i) => {
-        if (CLASSES.includes(c) && v[i]) pars[c] = v[i].split('/').map(x => Number(x.trim()));
+        if (!CLASSES.includes(c) || !v[i]) return;
+        const p = parCell(v[i]);
+        if (typeof p === 'string') problems.push({ message: `class ${c} par ${p}.`, skip: true });
+        else pars[c] = p;
       });
+      const counts = new Set(Object.values(pars).map(p => p.length));
+      if (counts.size > 1) problems.push({ message: 'some classes have a different number of pars than others.', skip: true });
     }
+  }
+
+  let repCount = reps ? Number(reps[1]) : 5, rest = reps && reps[2] ? Number(reps[2]) : 5;
+  if (repCount < 1 || repCount > MAX_REPS) {
+    problems.push({ message: `Reps should be 1 to ${MAX_REPS}, so it uses 5.` });
+    repCount = 5;
+  }
+  if (!(rest >= 0 && rest <= MAX_REST)) {
+    problems.push({ message: `rest should be 0 to ${MAX_REST} seconds, so it uses 5.` });
+    rest = 5;
   }
 
   return {
@@ -86,8 +147,8 @@ function parseDrill(it, category) {
     targets: f.targets || '',
     start: f.start || '',
     do: f.do || '',
-    reps: reps ? Number(reps[1]) : 5,
-    rest: reps && reps[2] ? Number(reps[2]) : 5,
+    reps: repCount,
+    rest,
     pars,
     uses: targetsUsed(f.targets || ''),
   };
