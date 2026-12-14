@@ -15,7 +15,7 @@ At 10 feet, target size in inches = 20 / the yards you want to simulate. Stack m
 
 ## How to use the par
 
-Set your par so you make about 7 or 8 of 10 reps. When it gets easy, press **Par -0.1**. A rep counts only if the dot (or front sight) was inside the target when the hammer fell and you can call where it was. If your gun gives one real press per rep, press on the first target and call the rest by seeing the dot settle on each one.
+Set your par so you make about 7 or 8 of 10 reps. When it gets easy, press **−0.1**. A rep counts only if the dot (or front sight) was inside the target when the hammer fell and you can call where it was. If your gun gives one real press per rep, press on the first target and call the rest by seeing the dot settle on each one.
 
 ## Fundamentals
 

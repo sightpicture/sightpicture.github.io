@@ -28,8 +28,11 @@ The app lives in the `sightpicture` organization's repository `sightpicture.gith
 GitHub Pages serves the `main` branch at https://sightpicture.github.io. Push to `main` and
 the site updates within a minute.
 
-When you add or rename a file, also bump `VERSION` in `sw.js` so installed copies pick it up.
-Changes to existing files show up the second time someone opens the app.
+Whenever you change any app file (`index.html`, `style.css`, anything in `js/`, `icons/` or
+`assets/`, the manifest, or `sw.js` itself), also bump `VERSION` in `sw.js`. Without a bump,
+phones that already have the app keep the old files. After a bump they show "Update available"
+the next time the app is opened. `DRILLS.md` is the one exception: drill edits show up on their
+own, with no bump.
 
 ## Installing
 

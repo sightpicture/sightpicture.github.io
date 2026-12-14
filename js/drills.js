@@ -209,13 +209,22 @@ function parseRoutine(it) {
   return { id: id || slug(it.title), title: it.title, about, steps };
 }
 
-// Same rules as the Discord bot's /par command.
-export function parsePars(text) {
-  const parts = (text || '').trim().toLowerCase().replace(/s$/, '')
+// Where the phone writes decimals with a comma (1,5), its number keyboard has no period.
+// There a comma between two digits is read as the decimal point, and pars are split by
+// spaces, semicolons, slashes, or a comma followed by a space.
+const decimalComma = (() => {
+  try { return (1.5).toLocaleString().includes(','); } catch { return false; }
+})();
+const withPoints = (text, comma) => (comma ? text.replace(/(\d),(?=\d)/g, '$1.') : text);
+
+// Same rules as the Discord bot's /par command. Only plain decimals count as numbers.
+export function parsePars(text, comma = decimalComma) {
+  const parts = withPoints((text || '').trim().toLowerCase(), comma).replace(/s$/, '')
     .split(/[,\s;/]+/).filter(Boolean);
   if (!parts.length) throw new ParError('Give at least one par time in seconds, like 2.5 or 1.5, 3.');
   const pars = parts.map(p => {
-    const v = Number(p.replace(/s$/, ''));
+    const n = p.replace(/s$/, '');
+    const v = /^(\d+\.?\d*|\.\d+)$/.test(n) ? Number(n) : NaN;
     if (!Number.isFinite(v)) throw new ParError(`"${p}" isn't a number of seconds. Try something like 2.5.`);
     if (v < MIN_PAR || v > MAX_PAR) throw new ParError(`Par times must be between ${MIN_PAR} and ${MAX_PAR} seconds.`);
     return Math.round(v * 1000) / 1000;
@@ -227,10 +236,11 @@ export function parsePars(text) {
   return pars;
 }
 
-export function parseDelay(text) {
-  const t = (text || '').trim().toLowerCase().replace(/s$/, '');
+export function parseDelay(text, comma = decimalComma) {
+  const t = withPoints((text || '').trim().toLowerCase(), comma).replace(/s$/, '');
   if (!t || t === 'random') return [2, 4];
-  const m = t.match(/^(\d+(?:\.\d+)?)\s*(?:-|to)\s*(\d+(?:\.\d+)?)s?$/);
+  // Phones often turn a hyphen into a dash, so any dash works.
+  const m = t.match(/^(\d+(?:\.\d+)?)\s*(?:-|–|—|to)\s*(\d+(?:\.\d+)?)s?$/);
   let lo, hi;
   if (m) { lo = Number(m[1]); hi = Number(m[2]); }
   else { lo = hi = Number(t); }

@@ -45,11 +45,34 @@ function notice(text, { action, onAction, timeout } = {}) {
   if (timeout) bar._t = setTimeout(hide, timeout);
 }
 
+// Your own drills and routines as saved on this device. Anything damaged is dropped or
+// patched up here, so one bad entry can't stop the app from opening.
+function loadCustom() {
+  const c = store.get('custom', {}) || {};
+  const list = x => (Array.isArray(x) ? x.filter(o => o && typeof o === 'object' && typeof o.id === 'string' && o.id) : []);
+  const text = (x, d = '') => (typeof x === 'string' ? x : d);
+  const num = (x, lo, hi, d) => (Number.isFinite(x) && x >= lo && x <= hi ? x : d);
+  const reps = x => Math.round(num(x, 1, MAX_REPS, 5));
+  const okPar = p => Array.isArray(p) && p.length > 0 && p.every(x => Number.isFinite(x) && x > 0);
+  return {
+    drills: list(c.drills).map(d => ({
+      id: d.id, title: text(d.title, 'My drill'), targets: text(d.targets), start: text(d.start), do: text(d.do),
+      uses: Array.isArray(d.uses) ? d.uses.filter(t => /^T[1-4]$/.test(t)) : [],
+      reps: reps(d.reps), rest: num(d.rest, 0, MAX_REST, 5), par: okPar(d.par) ? d.par : [1.5],
+    })),
+    routines: list(c.routines).map(r => ({
+      id: r.id, title: text(r.title, 'My routine'), about: text(r.about),
+      steps: (Array.isArray(r.steps) ? r.steps : []).filter(s => s && typeof s === 'object')
+        .map(s => ({ drillId: text(s.drillId), reps: reps(s.reps) })),
+    })),
+  };
+}
+
 const state = {
   book: null,          // what DRILLS.md says
   drills: [],          // your drills first, then the book's
   routines: [],
-  custom: { drills: [], routines: [], ...store.get('custom', {}) },
+  custom: loadCustom(),
   cls: store.get('class', null),
   settings: { delay: '2-4', pitch: DEFAULT_SOUND, volume: 0.8, voice: true, ...store.get('settings', {}) },
 };
@@ -208,8 +231,17 @@ function renderClasses() {
     state.cls = b.dataset.cls;
     store.set('class', state.cls);
     renderClasses();
-    route(false);
+    refresh();
   };
+}
+
+// Redraw the page after a class or Settings change. A form being filled in is left alone,
+// so nothing typed is lost; only its start delay note is brought up to date.
+const delayHint = () => `Start delay is random ${state.settings.delay}s. Change it in Settings.`;
+function refresh() {
+  if (!$('#view form')) return route(false);
+  const hint = $('#view [data-delay-hint]');
+  if (hint) hint.textContent = delayHint();
 }
 
 // ---------- views ----------
@@ -243,7 +275,7 @@ function drillRows(list) {
     const mine = parFor(d), changed = !d.custom && !same(mine, bookPars(d));
     return `<li><a class="row" href="#/drill/${encodeURIComponent(d.id)}">
       <span class="row-main"><span class="row-title">${esc(d.title)}</span>
-      <span class="row-sub">${d.reps} reps${targets}</span></span>
+      <span class="row-sub">${d.reps} rep${d.reps === 1 ? '' : 's'}${targets}</span></span>
       <span class="row-par${changed ? ' mine' : ''}">${fmtPars(mine)}</span></a></li>`;
   }).join('')}</ul>`;
 }
@@ -326,13 +358,15 @@ function drillStep(d, reps) {
 
 function routineRows(list) {
   return `<ul class="rows">${list.map(r => {
-    const reps = r.steps.reduce((n, s) => n + (s.drill?.exercise ? 0 : s.reps), 0);
-    const strings = r.steps.reduce((n, s) => n + (s.drill?.exercise ? s.reps : 0), 0);
-    const count = [reps && `${reps} reps`, strings && `${strings} string${strings > 1 ? 's' : ''}`].filter(Boolean).join(', ');
+    // Steps whose drill is missing are skipped when it runs, so they aren't counted.
+    const live = r.steps.filter(s => s.drill);
+    const reps = live.reduce((n, s) => n + (s.drill.exercise ? 0 : s.reps), 0);
+    const strings = live.reduce((n, s) => n + (s.drill.exercise ? s.reps : 0), 0);
+    const count = [reps && `${reps} rep${reps > 1 ? 's' : ''}`, strings && `${strings} string${strings > 1 ? 's' : ''}`].filter(Boolean).join(', ');
     return `<li><a class="row" href="#/routine/${encodeURIComponent(r.id)}">
       <span class="row-main"><span class="row-title">${esc(r.title)}</span>
       <span class="row-sub">${esc(r.about)}</span></span>
-      <span class="row-count">${r.steps.length} drills<br>${count}</span></a></li>`;
+      <span class="row-count">${live.length} drill${live.length === 1 ? '' : 's'}<br>${count}</span></a></li>`;
   }).join('')}</ul>`;
 }
 
@@ -390,7 +424,7 @@ function renderTimer() {
         <label>Reps<input name="reps" type="number" inputmode="numeric" min="1" max="${MAX_REPS}" value="${saved.reps}"></label>
         <label>Rest, seconds<input name="rest" type="number" inputmode="decimal" min="0" max="${MAX_REST}" step="0.5" value="${saved.rest}"></label>
       </div>
-      <p class="hint">Start delay is random ${esc(state.settings.delay)}s. Change it in Settings.</p>
+      <p class="hint" data-delay-hint>${esc(delayHint())}</p>
       <p class="error" role="alert" hidden></p>
       <div class="cta"><button class="go">Start timer</button></div>
     </form>`);
@@ -695,7 +729,9 @@ let lastHash = '';
 function route(scroll = true) {
   if (!state.book) return;
   const [, name = 'drills', a = '', b = ''] = (location.hash || '#/drills').split('/');
-  const id = decodeURIComponent(a), id2 = decodeURIComponent(b);
+  // A mangled link (a cut-off %XX) can't be decoded: use it as written, which finds nothing.
+  const decode = x => { try { return decodeURIComponent(x); } catch { return x; } };
+  const id = decode(a), id2 = decode(b);
   const tab = {
     drill: 'drills', 'drill-edit': 'drills', routine: 'routines', 'routine-edit': 'routines', wall: 'instructions',
   }[name] || name;
@@ -990,6 +1026,8 @@ function openRun(plan) {
 function openSettings() {
   const dlg = $('#settings');
   const s = state.settings;
+  const CLEAR_LABEL = 'Reset all my pars to the book';
+  let clearPars = false;
   dlg.innerHTML = `
     <form method="dialog" class="form" id="settings-form" novalidate>
       <h2 class="title">Settings</h2>
@@ -1006,7 +1044,7 @@ function openSettings() {
       ${voice.supported ? '' : '<p class="hint">This browser can\'t speak, so voice callouts are off.</p>'}
       <button type="button" class="ghost" data-test>Play test beep</button>
       <p class="hint">No sound on iPhone? Turn the ring switch off silent.</p>
-      <button type="button" class="ghost danger" data-clear>Reset all my pars to the book</button>
+      <button type="button" class="ghost danger" data-clear aria-pressed="false">${CLEAR_LABEL}</button>
       <p class="error" role="alert" hidden></p>
       <div class="dialog-actions">
         <button type="button" class="ghost" data-cancel>Cancel</button>
@@ -1039,9 +1077,12 @@ function openSettings() {
         .then(() => testBeep({ sound: soundName(r.pitch), vol: r.volume }))
         .catch(() => fail('The phone wouldn\'t turn the sound on. Try again, or close the app fully and reopen it.'));
     }
-    if (e.target.closest('[data-clear]') && confirm('Reset every par you changed back to the book par for its class?')) {
-      store.set('pars', {});
-      e.target.closest('[data-clear]').textContent = 'All pars reset';
+    // Like everything else here, the reset happens on Save, so Cancel still cancels it.
+    const clear = e.target.closest('[data-clear]');
+    if (clear) {
+      clearPars = !clearPars;
+      clear.textContent = clearPars ? 'Your pars will reset when you tap Save. Tap to undo' : CLEAR_LABEL;
+      clear.setAttribute('aria-pressed', String(clearPars));
     }
   };
   // Save is the form's only submit button, so Enter in the delay box saves too.
@@ -1056,9 +1097,10 @@ function openSettings() {
     }
     state.settings = next;
     store.set('settings', next);
+    if (clearPars) store.set('pars', {});
     dlg.close();
   };
-  dlg.onclose = () => route(false);
+  dlg.onclose = refresh;
   dlg.showModal();
 }
 
@@ -1071,12 +1113,12 @@ async function start() {
     const res = await fetch('DRILLS.md', { cache: 'no-cache' });
     if (!res.ok) throw new Error(res.status);
     state.book = parseDrills(await res.text());
-    rebuild();
-    for (const p of state.book.problems) console.warn(`DRILLS.md: ${p.title}: ${p.message}`);
   } catch {
     view(`<p class="hint">Couldn't load the drill list. Check your connection, then reopen the app.</p>`);
     return;
   }
+  for (const p of state.book.problems) console.warn(`DRILLS.md: ${p.title}: ${p.message}`);
+  rebuild();
   route();
 }
 
