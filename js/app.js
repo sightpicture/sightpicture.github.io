@@ -165,6 +165,26 @@ function miniWall(uses) {
 // How an exercise's beeps read: "2 strings of 10 beeps".
 const stringsText = (d, reps = d.reps) => `${reps} string${reps === 1 ? '' : 's'} of ${d.beeps.count} beeps`;
 
+// Difficulty levels of a beep-string exercise. The pick is saved per drill; Medium (or the
+// middle level) until one is picked.
+function levelFor(d) {
+  const levels = d.beeps?.levels;
+  if (!levels) return null;
+  const saved = store.get('levels', {})[d.id];
+  return levels.find(l => l.name === saved) || levels.find(l => l.name === 'Medium') || levels[Math.floor(levels.length / 2)];
+}
+function setLevel(d, name) {
+  const all = store.get('levels', {});
+  all[d.id] = name;
+  store.set('levels', all);
+}
+// The beeps the timer plays: the chosen level's gap.
+function beepsFor(d) {
+  const lv = levelFor(d);
+  return { count: d.beeps.count, gap: lv ? lv.gap : d.beeps.gap };
+}
+const levelNote = d => { const lv = levelFor(d); return lv ? `, ${lv.name}` : ''; };
+
 // ---------- header ----------
 // The class buttons are grayed out on an exercise, which is the same for every class.
 let classLocked = false;
@@ -215,7 +235,7 @@ function drillRows(list) {
     if (d.exercise) {
       return `<li><a class="row" href="#/drill/${encodeURIComponent(d.id)}">
         <span class="row-main"><span class="row-title">${esc(d.title)}</span>
-        <span class="row-sub">${stringsText(d)}${targets}</span></span>
+        <span class="row-sub">${stringsText(d)}${levelNote(d)}${targets}</span></span>
         <span class="row-par ex">Exercise</span></a></li>`;
     }
     const mine = parFor(d), changed = !d.custom && !same(mine, bookPars(d));
@@ -251,7 +271,8 @@ function renderDrill(id) {
   const d = drillById(id);
   if (!d) return notFound('That drill isn\'t in the list anymore.', '#/drills', 'All drills');
   const pars = parFor(d), book = bookPars(d), changed = !same(pars, book);
-  const [gLo, gHi] = d.beeps ? d.beeps.gap : [];
+  const level = levelFor(d);
+  const [gLo, gHi] = d.beeps ? beepsFor(d).gap : [];
   view(`
     <a class="back" href="#/drills">‹ All drills</a>
     <h2 class="title">${esc(d.title)}</h2>
@@ -259,6 +280,9 @@ function renderDrill(id) {
     ${d.exercise ? `<section class="par exercise">
       <div class="par-read"><div class="par-num ex">Exercise</div>
       <div class="par-cap">Not timed. The same for every class.</div></div>
+      ${level ? `<div class="levels" role="radiogroup" aria-label="Difficulty">${d.beeps.levels.map(l =>
+        `<button type="button" role="radio" aria-checked="${l === level}" data-level="${esc(l.name)}">
+          <span class="lv-name">${esc(l.name)}</span><span class="lv-gap">${l.gap[0]}–${l.gap[1]}s</span></button>`).join('')}</div>` : ''}
     </section>` : `<section class="par" aria-live="polite">
       <button type="button" class="adj" data-adj="-0.1" aria-label="Lower par by a tenth">−0.1</button>
       <div class="par-read">
@@ -273,7 +297,7 @@ function renderDrill(id) {
       ${d.start ? `<dt>Start</dt><dd>${esc(d.start)}</dd>` : ''}
       ${d.do ? `<dt>Do</dt><dd>${esc(d.do)}</dd>` : ''}
       ${d.exercise
-        ? `<dt>Beeps</dt><dd>${stringsText(d)}, ${gLo}–${gHi}s apart at random, ${d.rest}s rest between strings</dd>`
+        ? `<dt>Beeps</dt><dd>${stringsText(d)}, ${gLo}–${gHi}s apart at random${level ? ` (${esc(level.name)})` : ''}, ${d.rest}s rest between strings</dd>`
         : `<dt>Reps</dt><dd>${d.reps} reps, ${d.rest}s rest between reps</dd>`}
     </dl>
     ${d.exercise ? '' : `<p class="actions">${d.custom
@@ -281,6 +305,8 @@ function renderDrill(id) {
       : `<a class="small-btn" href="#/drill-edit/new/${encodeURIComponent(d.id)}">Copy to ${MY_DRILLS}</a>`}</p>`}
     <div class="cta${voice.supported ? ' with-voice' : ''}">${voiceBtn()}<button type="button" class="go" data-start>Start drill</button></div>`);
   $('#view').onclick = e => {
+    const lv = e.target.closest('[data-level]');
+    if (lv) { setLevel(d, lv.dataset.level); return renderDrill(id); }
     const adj = e.target.closest('[data-adj]');
     if (adj) { setPar(d, shiftPars(parFor(d), Number(adj.dataset.adj))); return renderDrill(id); }
     if (e.target.closest('[data-reset]')) { setPar(d, bookPars(d)); return renderDrill(id); }
@@ -331,7 +357,7 @@ function renderRoutine(id) {
     <p class="lede">${esc(r.about)}</p>
     <ol class="steps">${r.steps.map(s => s.drill
       ? `<li><a href="#/drill/${encodeURIComponent(s.drill.id)}"><span>${esc(s.title)}</span>
-          <span class="step-meta">${s.drill.exercise ? stringsText(s.drill, s.reps) : `× ${s.reps}, par ${fmtPars(parFor(s.drill))}`}</span></a></li>`
+          <span class="step-meta">${s.drill.exercise ? stringsText(s.drill, s.reps) + levelNote(s.drill) : `× ${s.reps}, par ${fmtPars(parFor(s.drill))}`}</span></a></li>`
       : `<li class="missing"><span>${esc(s.title)}</span><span class="step-meta">Not in the drill list</span></li>`).join('')}
     </ol>
     ${missing.length ? `<p class="hint">Crossed-out steps will be skipped. ${r.custom
@@ -766,7 +792,7 @@ function openRun(plan) {
         <h2 class="title">${esc(s.title)} <span class="times">× ${s.reps}</span></h2>
         ${d ? miniWall(d.uses) : ''}
         ${d ? `<dl class="panel"><dt>Start</dt><dd>${esc(d.start)}</dd><dt>Do</dt><dd>${esc(d.do)}</dd></dl>` : ''}
-        <p class="next-par">${s.beeps ? `${stringsText(s)}, no par` : `Par ${fmtPars(s.getPars())}`}</p>
+        <p class="next-par">${s.beeps ? `${stringsText(s)}${levelNote(s.drill)}, no par` : `Par ${fmtPars(s.getPars())}`}</p>
       </div>
       <div class="run-actions">
         <button type="button" class="ghost" data-act="end">End routine</button>
@@ -883,7 +909,7 @@ function openRun(plan) {
       if (ctrl.signal.aborted) return; // stopped or closed while the sound turned on
       await runDrill({
         getPars: s.getPars, delay: delayRange(), reps: s.reps, rest: s.rest, fromRep,
-        beep: beepOpts(), signal: ctrl.signal, onPhase: p => { run.phase = p; }, beeps: s.beeps,
+        beep: beepOpts(), signal: ctrl.signal, onPhase: p => { run.phase = p; }, beeps: s.beeps ? beepsFor(s.drill) : null,
         // Checked at every rep, so the Voice Callouts switch takes effect from the next callout.
         announce: voice.supported ? (rep, reps) => {
           if (!talk()) return Promise.resolve();

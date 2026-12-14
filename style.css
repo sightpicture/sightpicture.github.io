@@ -122,6 +122,18 @@ main { max-width: 640px; margin: 0 auto; padding: 4px 16px 24px; }
 .par.exercise { grid-template-columns: 1fr; }
 .par-num.ex { font-size: clamp(2.2rem, 11vw, 3.2rem); color: var(--paster); }
 .row-par.ex { font-size: 1.1rem; color: var(--muted); }
+/* Difficulty picker on a beep-string exercise; same look as the class buttons. */
+.levels { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin-top: 14px; }
+.levels button {
+  min-height: 56px; cursor: pointer; display: grid; gap: 3px; place-content: center;
+  background: transparent; color: var(--muted);
+  border: 2px solid var(--line); border-radius: 4px;
+}
+.levels .lv-name { font: 700 1.15rem/1 var(--display); }
+.levels .lv-gap { font-size: .8rem; font-variant-numeric: tabular-nums; }
+.levels button[aria-checked="true"] {
+  background: var(--paster); color: var(--tape); border-color: var(--paster-edge);
+}
 .par-num.multi { font-size: clamp(1.9rem, 9vw, 3rem); white-space: nowrap; }
 .par-cap { color: var(--muted); font-size: .9rem; margin-top: 6px; }
 .adj {
