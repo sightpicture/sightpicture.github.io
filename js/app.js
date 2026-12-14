@@ -672,7 +672,15 @@ function renderInstructions() {
       <ul class="prose">
         <li><strong>Install it:</strong> Android Chrome menu, then Add to Home screen. iPhone Safari Share, then Add to Home Screen. It then works with no signal.</li>
         <li><strong>No sound on iPhone?</strong> Turn the ring switch off silent, and turn the volume up.</li>
-        <li><strong>Settings</strong> (gear, top right): start delay, beep sound (tap one to hear it), volume, and voice callouts on or off. The speaker button next to <strong>Start</strong>, and on the run screen, turns voice callouts on or off in one tap.</li>
+        <li><strong>Settings</strong> (button at the top right): start delay, beep sound, volume, and voice callouts on or off. The <strong>Voice Callouts</strong> switch next to <strong>Start</strong>, and on the run screen, turns callouts on or off in one tap.</li>
+        <li><strong>Beep sounds:</strong> pick one in Settings; tapping a sound plays it. Every drill and the Timer use it.
+          <ul>
+            <li><strong>Classic</strong>, 1000 Hz, the same as the Discord bot. The default.</li>
+            <li><strong>Low and mellow</strong>, 520 Hz. The softest on the ears.</li>
+            <li><strong>Chime</strong>, 880 Hz. Rings and fades out.</li>
+            <li><strong>Wood block</strong>. A short tap.</li>
+            <li><strong>Sharp</strong>, 3000 Hz, like a shot timer. The easiest to hear over noise or ear protection.</li>
+          </ul></li>
         <li>On a computer it works in any browser too.</li>
       </ul>
     </section>`);

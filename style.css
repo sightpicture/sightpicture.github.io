@@ -49,6 +49,16 @@ code { font-size: .9em; background: var(--slate-2); padding: 0 .3em; border-radi
   display: grid; place-items: center;
 }
 .icon-btn:hover { color: var(--ink); }
+/* Settings: a labeled button in the header, outlined like the class buttons. */
+.settings-btn {
+  min-height: 44px; padding: 0 14px 0 10px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 7px;
+  font: 700 1rem/1 var(--display); letter-spacing: .02em;
+  background: transparent; color: var(--paster);
+  border: 2px solid var(--paster-edge); border-radius: 4px;
+}
+.settings-btn svg { width: 22px; height: 22px; }
+.settings-btn:hover, .settings-btn:focus-visible { background: var(--paster); color: var(--tape); }
 .classes { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
 .classes button {
   height: 44px; cursor: pointer;
