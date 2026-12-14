@@ -23,8 +23,8 @@ Set your par so you make about 7 or 8 of 10 reps. When it gets easy, press **Par
 
 - **Targets:** Standard wall. Uses T2 (single paster).
 - **Start:** Gun up on T2, sights or dot settled, finger on the trigger.
-- **Do:** Press the instant you hear each beep. The dot or front sight must not move during the press. A string is 10 beeps, about a second apart, with the timing randomized so you can't predict it. You don't need to reset the trigger: after the first press, pull the dead trigger with the same force as a live one. Stay on target the whole string. Run one string strong hand only, then one weak hand only.
-- **Beeps:** 10 per string, random 0.5–1.5s apart
+- **Do:** Press the instant you hear each beep. The dot or front sight must not move during the press. A string is 10 beeps, 1 to 2 seconds apart, with the timing randomized so you can't predict it. You don't need to reset the trigger: after the first press, pull the dead trigger with the same force as a live one. Stay on target the whole string. Run one string strong hand only, then one weak hand only.
+- **Beeps:** 10 per string, random 1–2s apart
 - **Reps:** 2 strings, rest 10s between strings
 - **Bot name:** `trigger`
 
