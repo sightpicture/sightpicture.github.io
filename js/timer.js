@@ -128,10 +128,12 @@ export const voice = {
  * announce(rep, reps), if given, is awaited before each rep's random delay starts,
  * so a spoken callout never overlaps the start beep.
  * fromRep starts partway through, to pick up a rep that was cut off.
+ * beeps {count, gap: [lo, hi]} makes each rep a beep string instead: count single beeps
+ * at random gaps, no par (getPars is not used). onPhase then gets phase 'beeps' with beepTimes.
  * Rejects with AbortError when signal aborts, AudioInterrupted when the sound
  * is cut off, and BadPars when getPars() gives something that can't be timed.
  */
-export async function runDrill({ getPars, delay, reps, rest, beep, onPhase, signal, announce, fromRep = 1 }) {
+export async function runDrill({ getPars, delay, reps, rest, beep, onPhase, signal, announce, fromRep = 1, beeps = null }) {
   const c = audio();
   const nodes = [];
   const stopAll = () => nodes.forEach(n => { try { n.stop(); } catch { /* already stopped */ } });
@@ -208,15 +210,32 @@ export async function runDrill({ getPars, delay, reps, rest, beep, onPhase, sign
         }
         t = c.currentTime + 0.3;
       }
-      const pars = checkPars(getPars());
-      const start = t + lo + Math.random() * (hi - lo);
+      let end;
       nodes.length = 0; // last rep's beeps have all played
-      nodes.push(...startBeep(start, beep));
-      for (const p of pars) nodes.push(...parBeep(start + p, beep));
-      onPhase({ phase: 'ready', rep, reps, pars, start });
-      await waitUntil(start);
-      onPhase({ phase: 'go', rep, reps, pars, start });
-      const end = start + pars[pars.length - 1] + PAR_LEN;
+      if (beeps) {
+        // A beep string: single beeps at random gaps, no par. The first comes after the
+        // usual start delay, so there's time to settle on the target.
+        const times = [];
+        let bt = t + lo + Math.random() * (hi - lo);
+        for (let i = 0; i < beeps.count; i++) {
+          if (i) bt += beeps.gap[0] + Math.random() * (beeps.gap[1] - beeps.gap[0]);
+          times.push(bt);
+          nodes.push(...startBeep(bt, beep));
+        }
+        onPhase({ phase: 'ready', rep, reps, start: times[0], beepTimes: times });
+        await waitUntil(times[0]);
+        onPhase({ phase: 'beeps', rep, reps, beepTimes: times });
+        end = times[times.length - 1] + START_LEN;
+      } else {
+        const pars = checkPars(getPars());
+        const start = t + lo + Math.random() * (hi - lo);
+        nodes.push(...startBeep(start, beep));
+        for (const p of pars) nodes.push(...parBeep(start + p, beep));
+        onPhase({ phase: 'ready', rep, reps, pars, start });
+        await waitUntil(start);
+        onPhase({ phase: 'go', rep, reps, pars, start });
+        end = start + pars[pars.length - 1] + PAR_LEN;
+      }
       await waitUntil(end + 0.4);
       if (rep < reps) {
         t = end + rest;

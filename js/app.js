@@ -96,6 +96,7 @@ const customDrill = id => state.custom.drills.find(c => c.id === id);
 function bookPars(d) { return d.pars[cls()]; }
 const goodPars = p => Array.isArray(p) && p.length > 0 && p.every(x => Number.isFinite(x) && x > 0);
 function parFor(d) {
+  if (d.exercise) return []; // beep-string exercises have no par
   if (d.custom) { const p = customDrill(d.id)?.par; return goodPars(p) ? p : d.pars.GM; }
   const mine = store.get('pars', {})[`${d.id}:${cls()}`];
   return goodPars(mine) ? mine : bookPars(d);
@@ -161,14 +162,27 @@ function miniWall(uses) {
   return `<div class="mini-wall" role="img" aria-label="${label}">${t('T1', 'big')}${t('T2', 'one')}${t('T3', 'half')}${t('T4', 'big')}</div>`;
 }
 
+// How an exercise's beeps read: "2 strings of 10 beeps".
+const stringsText = (d, reps = d.reps) => `${reps} string${reps === 1 ? '' : 's'} of ${d.beeps.count} beeps`;
+
 // ---------- header ----------
+// The class buttons are grayed out on an exercise, which is the same for every class.
+let classLocked = false;
+function lockClasses(on) {
+  if (on === classLocked) return;
+  classLocked = on;
+  renderClasses();
+}
 function renderClasses() {
   const box = $('.classes');
+  box.classList.toggle('locked', classLocked);
+  box.setAttribute('aria-disabled', String(classLocked));
+  box.title = classLocked ? 'This exercise is the same for every class' : '';
   box.innerHTML = CLASSES.map(c =>
-    `<button type="button" role="radio" aria-checked="${c === state.cls}" data-cls="${c}">${c}</button>`).join('');
+    `<button type="button" role="radio" aria-checked="${c === state.cls}" data-cls="${c}" ${classLocked ? 'disabled' : ''}>${c}</button>`).join('');
   box.onclick = e => {
     const b = e.target.closest('[data-cls]');
-    if (!b) return;
+    if (!b || classLocked) return;
     state.cls = b.dataset.cls;
     store.set('class', state.cls);
     renderClasses();
@@ -197,10 +211,17 @@ function problemsNote() {
 
 function drillRows(list) {
   return `<ul class="rows">${list.map(d => {
+    const targets = d.uses.size ? `, ${[...d.uses].join(' ')}` : '';
+    if (d.exercise) {
+      return `<li><a class="row" href="#/drill/${encodeURIComponent(d.id)}">
+        <span class="row-main"><span class="row-title">${esc(d.title)}</span>
+        <span class="row-sub">${stringsText(d)}${targets}</span></span>
+        <span class="row-par ex">Exercise</span></a></li>`;
+    }
     const mine = parFor(d), changed = !d.custom && !same(mine, bookPars(d));
     return `<li><a class="row" href="#/drill/${encodeURIComponent(d.id)}">
       <span class="row-main"><span class="row-title">${esc(d.title)}</span>
-      <span class="row-sub">${d.reps} reps${d.uses.size ? `, ${[...d.uses].join(' ')}` : ''}</span></span>
+      <span class="row-sub">${d.reps} reps${targets}</span></span>
       <span class="row-par${changed ? ' mine' : ''}">${fmtPars(mine)}</span></a></li>`;
   }).join('')}</ul>`;
 }
@@ -230,11 +251,15 @@ function renderDrill(id) {
   const d = drillById(id);
   if (!d) return notFound('That drill isn\'t in the list anymore.', '#/drills', 'All drills');
   const pars = parFor(d), book = bookPars(d), changed = !same(pars, book);
+  const [gLo, gHi] = d.beeps ? d.beeps.gap : [];
   view(`
     <a class="back" href="#/drills">‹ All drills</a>
     <h2 class="title">${esc(d.title)}</h2>
     ${miniWall(d.uses)}
-    <section class="par" aria-live="polite">
+    ${d.exercise ? `<section class="par exercise">
+      <div class="par-read"><div class="par-num ex">Exercise</div>
+      <div class="par-cap">Not timed. The same for every class.</div></div>
+    </section>` : `<section class="par" aria-live="polite">
       <button type="button" class="adj" data-adj="-0.1" aria-label="Lower par by a tenth">−0.1</button>
       <div class="par-read">
         <div class="par-num${pars.length > 1 ? ' multi' : ''}">${fmtPars(pars)}</div>
@@ -242,16 +267,18 @@ function renderDrill(id) {
           ? `<br>Book par ${fmtPars(book)} <button type="button" class="link" data-reset>Reset</button>` : ''}`}</div>
       </div>
       <button type="button" class="adj" data-adj="0.1" aria-label="Raise par by a tenth">+0.1</button>
-    </section>
+    </section>`}
     <dl class="panel">
       ${d.targets ? `<dt>Targets</dt><dd>${esc(d.targets)}</dd>` : ''}
       ${d.start ? `<dt>Start</dt><dd>${esc(d.start)}</dd>` : ''}
       ${d.do ? `<dt>Do</dt><dd>${esc(d.do)}</dd>` : ''}
-      <dt>Reps</dt><dd>${d.reps} reps, ${d.rest}s rest between reps</dd>
+      ${d.exercise
+        ? `<dt>Beeps</dt><dd>${stringsText(d)}, ${gLo}–${gHi}s apart at random, ${d.rest}s rest between strings</dd>`
+        : `<dt>Reps</dt><dd>${d.reps} reps, ${d.rest}s rest between reps</dd>`}
     </dl>
-    <p class="actions">${d.custom
+    ${d.exercise ? '' : `<p class="actions">${d.custom
       ? `<a class="small-btn" href="#/drill-edit/${encodeURIComponent(d.id)}">Edit drill</a>`
-      : `<a class="small-btn" href="#/drill-edit/new/${encodeURIComponent(d.id)}">Copy to ${MY_DRILLS}</a>`}</p>
+      : `<a class="small-btn" href="#/drill-edit/new/${encodeURIComponent(d.id)}">Copy to ${MY_DRILLS}</a>`}</p>`}
     <div class="cta${voice.supported ? ' with-voice' : ''}">${voiceBtn()}<button type="button" class="go" data-start>Start drill</button></div>`);
   $('#view').onclick = e => {
     const adj = e.target.closest('[data-adj]');
@@ -263,7 +290,7 @@ function renderDrill(id) {
 
 function drillStep(d, reps) {
   return {
-    title: d.title, drill: d, reps, rest: d.rest,
+    title: d.title, drill: d, reps, rest: d.rest, beeps: d.beeps || null,
     getPars: () => parFor(d),
     adjust: delta => setPar(d, shiftPars(parFor(d), delta)),
   };
@@ -304,7 +331,7 @@ function renderRoutine(id) {
     <p class="lede">${esc(r.about)}</p>
     <ol class="steps">${r.steps.map(s => s.drill
       ? `<li><a href="#/drill/${encodeURIComponent(s.drill.id)}"><span>${esc(s.title)}</span>
-          <span class="step-meta">× ${s.reps}, par ${fmtPars(parFor(s.drill))}</span></a></li>`
+          <span class="step-meta">${s.drill.exercise ? stringsText(s.drill, s.reps) : `× ${s.reps}, par ${fmtPars(parFor(s.drill))}`}</span></a></li>`
       : `<li class="missing"><span>${esc(s.title)}</span><span class="step-meta">Not in the drill list</span></li>`).join('')}
     </ol>
     ${missing.length ? `<p class="hint">Crossed-out steps will be skipped. ${r.custom
@@ -392,7 +419,7 @@ function renderDrillEdit(id, fromId) {
   const from = !raw && fromId ? drillById(fromId) : null;
   const v = raw || (from
     ? { title: `${from.title} (mine)`, targets: from.targets, uses: [...from.uses], start: from.start,
-        do: from.do, reps: from.reps, rest: from.rest, par: parFor(from) }
+        do: from.do, reps: from.reps, rest: from.rest, par: from.exercise ? [1.5] : parFor(from) }
     : { title: '', targets: 'Standard wall.', uses: [], start: '', do: '', reps: 8, rest: 5, par: [1.5] });
   const back = raw ? `#/drill/${encodeURIComponent(raw.id)}` : from ? `#/drill/${encodeURIComponent(from.id)}` : '#/drills';
   view(`
@@ -635,6 +662,7 @@ function route(scroll = true) {
   }[name] || name;
   document.querySelectorAll('.tabs a').forEach(t => t.setAttribute('aria-current', t.dataset.tab === tab ? 'page' : 'false'));
   $('#view').onclick = null;
+  lockClasses(name === 'drill' && !!drillById(id)?.exercise);
   ({
     drills: renderDrills, drill: () => renderDrill(id), 'drill-edit': () => renderDrillEdit(id, id2),
     routines: renderRoutines, routine: () => renderRoutine(id), 'routine-edit': () => renderRoutineEdit(id, id2),
@@ -738,7 +766,7 @@ function openRun(plan) {
         <h2 class="title">${esc(s.title)} <span class="times">× ${s.reps}</span></h2>
         ${d ? miniWall(d.uses) : ''}
         ${d ? `<dl class="panel"><dt>Start</dt><dd>${esc(d.start)}</dd><dt>Do</dt><dd>${esc(d.do)}</dd></dl>` : ''}
-        <p class="next-par">Par ${fmtPars(s.getPars())}</p>
+        <p class="next-par">${s.beeps ? `${stringsText(s)}, no par` : `Par ${fmtPars(s.getPars())}`}</p>
       </div>
       <div class="run-actions">
         <button type="button" class="ghost" data-act="end">End routine</button>
@@ -749,7 +777,7 @@ function openRun(plan) {
       skip: () => advance(),
       start: () => go(),
     });
-    if (run.step > 0 && speak) say(`Next: ${s.title}. ${s.reps} reps.`);
+    if (run.step > 0 && speak) say(`Next: ${s.title}. ${s.reps} ${s.beeps ? 'strings' : 'reps'}.`);
   }
 
   function advance() {
@@ -765,7 +793,9 @@ function openRun(plan) {
       <div class="next">
         <p class="next-head">${stopped ? 'Stopped' : routine ? 'Routine done' : 'Drill done'}</p>
         <h2 class="title">${esc(plan.title)}</h2>
-        ${routine ? '' : `<p class="next-par">Par ${fmtPars(plan.steps[0].getPars())}</p>
+        ${routine ? '' : plan.steps[0].beeps
+          ? `${stopped ? '' : '<p class="hint">Did the dot stay still on every press? Run it again until it does.</p>'}`
+          : `<p class="next-par">Par ${fmtPars(plan.steps[0].getPars())}</p>
           ${stopped ? '' : '<p class="hint">Made 7 or 8 of 10 clean? Drop the par 0.1 next time.</p>'}`}
       </div>
       <div class="run-actions">
@@ -782,11 +812,11 @@ function openRun(plan) {
   function paused(rep) {
     const s = plan.steps[run.step];
     screen(`
-      <div class="run-top"><span>${esc(s.title)}</span><span>Rep ${rep} of ${s.reps}</span></div>
+      <div class="run-top"><span>${esc(s.title)}</span><span>${s.beeps ? 'String' : 'Rep'} ${rep} of ${s.reps}</span></div>
       <div class="next">
         <p class="next-head">Paused</p>
         <h2 class="title">The sound was cut off</h2>
-        <p class="lede">A call, Siri, locking the screen or switching apps stops the beeps. Tap Resume to run rep ${rep} again.</p>
+        <p class="lede">A call, Siri, locking the screen or switching apps stops the beeps. Tap Resume to run ${s.beeps ? 'string' : 'rep'} ${rep} again.</p>
       </div>
       <div class="run-actions">
         <button type="button" class="ghost" data-act="close">${plan.routine ? 'End routine' : 'Close'}</button>
@@ -830,12 +860,17 @@ function openRun(plan) {
         </div>
         <p class="cap">Hold still for the beep</p>
       </div>
-      <p class="run-par">Par <strong>${fmtPars(s.getPars())}</strong></p>
+      ${s.beeps
+        ? `<p class="run-par">No par. Press on every beep.</p>
+      <div class="run-actions">
+        <button type="button" class="stop" data-act="stop" data-focus>Stop</button>
+      </div>`
+        : `<p class="run-par">Par <strong>${fmtPars(s.getPars())}</strong></p>
       <div class="run-actions three">
         <button type="button" class="adj" data-act="down" aria-label="Lower par by a tenth">−0.1</button>
         <button type="button" class="stop" data-act="stop" data-focus>Stop</button>
         <button type="button" class="adj" data-act="up" aria-label="Raise par by a tenth">+0.1</button>
-      </div>`, {
+      </div>`}`, {
       down: () => { s.adjust(-0.1); showPar(); },
       up: () => { s.adjust(0.1); showPar(); },
       stop: () => { ctrl.abort(); voice.stop(); plan.routine ? upNext('Stopped. Run it again or move on', false) : finished(true); },
@@ -848,11 +883,14 @@ function openRun(plan) {
       if (ctrl.signal.aborted) return; // stopped or closed while the sound turned on
       await runDrill({
         getPars: s.getPars, delay: delayRange(), reps: s.reps, rest: s.rest, fromRep,
-        beep: beepOpts(), signal: ctrl.signal, onPhase: p => { run.phase = p; },
-        // Checked at every rep, so the speaker button takes effect from the next callout.
-        announce: voice.supported ? (rep, reps) => (!talk() ? Promise.resolve() : voice.say(
-          rep === 1 ? `${s.title}. ${reps > 1 ? `${reps} reps. ` : ''}Standby.`
-            : rep === reps ? 'Last rep. Standby.' : `Rep ${rep}. Standby.`)) : null,
+        beep: beepOpts(), signal: ctrl.signal, onPhase: p => { run.phase = p; }, beeps: s.beeps,
+        // Checked at every rep, so the Voice Callouts switch takes effect from the next callout.
+        announce: voice.supported ? (rep, reps) => {
+          if (!talk()) return Promise.resolve();
+          const unit = s.beeps ? 'string' : 'rep';
+          return voice.say(rep === 1 ? `${s.title}. ${reps > 1 ? `${reps} ${unit}s. ` : ''}Standby.`
+            : rep === reps ? `Last ${unit}. Standby.` : `${s.beeps ? 'String' : 'Rep'} ${rep}. Standby.`);
+        } : null,
       });
     } catch (e) {
       if (e.name === 'AbortError' || ctrl.signal.aborted) return;
@@ -877,9 +915,16 @@ function openRun(plan) {
     if (p) {
       const t = now();
       phase = p.phase;
-      el.querySelector('.rep').textContent = `Rep ${p.rep} of ${p.reps}`;
+      el.querySelector('.rep').textContent = `${plan.steps[run.step].beeps ? 'String' : 'Rep'} ${p.rep} of ${p.reps}`;
       if (p.phase === 'announce') { big = 'Ready'; cap = 'Standby'; phase = 'ready'; }
       else if (p.phase === 'ready') { big = 'Ready'; cap = 'Wait for the beep'; }
+      else if (p.phase === 'beeps') {
+        const n = p.beepTimes.length;
+        const heard = p.beepTimes.filter(x => x <= t).length;
+        big = String(heard);
+        cap = heard >= n ? 'String done' : `Beep ${heard} of ${n}`;
+        phase = heard >= n ? 'par' : 'go';
+      }
       else if (p.phase === 'go') {
         const last = p.pars[p.pars.length - 1];
         const e = Math.min(Math.max(0, t - p.start), last);

@@ -102,9 +102,23 @@ function parseDrill(it, category, problems) {
     problems.push({ message: `no Bot name, so its id comes from the title ("${id}"). Renaming it would lose everyone's saved pars. Give it a Bot name line.` });
   }
 
+  // A beep-string exercise ("- **Beeps:** 10 per string, random 0.5–1.5s apart") has no par.
+  let beeps = null;
+  if (f.beeps != null) {
+    const n = f.beeps.match(/^\s*(\d+)/);
+    const gap = f.beeps.match(/(\d+(?:\.\d+)?)\s*(?:-|–|—|to)\s*(\d+(?:\.\d+)?)\s*s/i);
+    const count = n ? Number(n[1]) : NaN;
+    const lo = gap ? Number(gap[1]) : NaN, hi = gap ? Number(gap[2]) : NaN;
+    if (!(count >= 1 && count <= 50)) problems.push({ message: 'Beeps should start with how many, 1 to 50, like "10 per string".', skip: true });
+    else if (!(lo >= 0.3 && hi >= lo && hi <= 10)) problems.push({ message: 'Beeps needs a gap range in seconds, like "random 0.5-1.5s apart" (0.3 to 10).', skip: true });
+    else beeps = { count, gap: [lo, hi] };
+  }
+
   const pars = {};
   const flat = it.lines.join('\n').match(/Par for every class:\s*\**\s*([^*\n]*)/i);
-  if (flat) {
+  if (f.beeps != null) {
+    // no par to read
+  } else if (flat) {
     const p = parCell(flat[1].trim());
     if (typeof p === 'string') problems.push({ message: `par ${p}.`, skip: true });
     else for (const c of CLASSES) pars[c] = p;
@@ -150,6 +164,8 @@ function parseDrill(it, category, problems) {
     reps: repCount,
     rest,
     pars,
+    beeps,
+    exercise: !!beeps,
     uses: targetsUsed(f.targets || ''),
   };
 }
