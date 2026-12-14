@@ -11,7 +11,7 @@
 //
 // This worker sits at the site root, but it only handles this app's own files.
 // Anything else on sightpicture.github.io goes straight to the network.
-const VERSION = 'dryfire-v5';
+const VERSION = 'dryfire-v6';
 const PREFIX = 'dryfire-';
 const FILES = [
   './',

@@ -1,5 +1,5 @@
 import { parseDrills, CLASSES, parsePars, parseDelay, shiftPars, ParError, MAX_REPS, MAX_REST } from './drills.js';
-import { unlock, runDrill, testBeep, now, voice } from './timer.js';
+import { unlock, runDrill, testBeep, now, voice, SOUNDS, DEFAULT_SOUND } from './timer.js';
 
 // ---------- storage ----------
 // Saving can fail (private browsing, storage full). Say so once, and keep going:
@@ -51,7 +51,7 @@ const state = {
   routines: [],
   custom: { drills: [], routines: [], ...store.get('custom', {}) },
   cls: store.get('class', null),
-  settings: { delay: '2-4', pitch: 'soft', volume: 0.8, voice: true, ...store.get('settings', {}) },
+  settings: { delay: '2-4', pitch: DEFAULT_SOUND, volume: 0.8, voice: true, ...store.get('settings', {}) },
 };
 const cls = () => state.cls || 'B';
 const MY_DRILLS = 'My drills';
@@ -113,7 +113,9 @@ function setPar(d, pars) {
   store.set('pars', all);
 }
 
-const beepOpts = () => ({ freq: state.settings.pitch === 'sharp' ? 3000 : 1000, vol: Number(state.settings.volume) });
+// The beep sound from Settings. "soft" is the old name for the classic 1000 Hz beep.
+const soundName = p => (p === 'soft' || !SOUNDS[p] ? DEFAULT_SOUND : p);
+const beepOpts = () => ({ sound: soundName(state.settings.pitch), vol: Number(state.settings.volume) });
 function delayRange() {
   try { return parseDelay(state.settings.delay); } catch { return [2, 4]; }
 }
@@ -670,7 +672,7 @@ function renderInstructions() {
       <ul class="prose">
         <li><strong>Install it:</strong> Android Chrome menu, then Add to Home screen. iPhone Safari Share, then Add to Home Screen. It then works with no signal.</li>
         <li><strong>No sound on iPhone?</strong> Turn the ring switch off silent, and turn the volume up.</li>
-        <li><strong>Settings</strong> (gear, top right): start delay, soft or sharp beep, volume, and voice callouts on or off. The speaker button next to <strong>Start</strong>, and on the run screen, turns voice callouts on or off in one tap.</li>
+        <li><strong>Settings</strong> (gear, top right): start delay, beep sound (tap one to hear it), volume, and voice callouts on or off. The speaker button next to <strong>Start</strong>, and on the run screen, turns voice callouts on or off in one tap.</li>
         <li>On a computer it works in any browser too.</li>
       </ul>
     </section>`);
@@ -987,8 +989,8 @@ function openSettings() {
         <input name="delay" inputmode="decimal" autocomplete="off" value="${esc(s.delay)}">
         <small>A range like 2-4 picks a random delay each rep. One number like 3 is fixed.</small></label>
       <fieldset><legend>Beep</legend>
-        <label class="radio"><input type="radio" name="pitch" value="soft" ${s.pitch !== 'sharp' ? 'checked' : ''}> Soft, 1000 Hz, same as the bot</label>
-        <label class="radio"><input type="radio" name="pitch" value="sharp" ${s.pitch === 'sharp' ? 'checked' : ''}> Sharp, 3000 Hz, like a shot timer</label>
+        ${Object.entries(SOUNDS).map(([k, v]) => `<label class="radio"><input type="radio" name="pitch" value="${k}" ${soundName(s.pitch) === k ? 'checked' : ''}> ${esc(v.label)}${k === DEFAULT_SOUND ? ' (default)' : ''}</label>`).join('')}
+        <small>Tap a sound to hear it.</small>
       </fieldset>
       <label>Volume<input name="volume" type="range" min="0.1" max="1" step="0.05" value="${s.volume}"></label>
       <label class="radio"><input type="checkbox" name="voice" ${s.voice ? 'checked' : ''} ${voice.supported ? '' : 'disabled'}>
@@ -1011,6 +1013,12 @@ function openSettings() {
       voice: f.get('voice') === 'on' };
   };
   const fail = text => { err.textContent = text; err.hidden = false; };
+  // Picking a sound plays it, so you can compare them.
+  form.onchange = e => {
+    if (e.target.name !== 'pitch') return;
+    const r = read();
+    testBeep({ sound: soundName(r.pitch), vol: r.volume }).catch(() => {});
+  };
   form.onclick = e => {
     if (e.target.closest('[data-cancel]')) { dlg.close(); return; }
     if (e.target.closest('[data-test]')) {
@@ -1020,7 +1028,7 @@ function openSettings() {
       if (talkToo) voice.prime();
       unlock() // starts inside the tap, which phones require
         .then(() => talkToo && voice.say('Rep 1. Standby.'))
-        .then(() => testBeep({ freq: r.pitch === 'sharp' ? 3000 : 1000, vol: r.volume }))
+        .then(() => testBeep({ sound: soundName(r.pitch), vol: r.volume }))
         .catch(() => fail('The phone wouldn\'t turn the sound on. Try again, or close the app fully and reopen it.'));
     }
     if (e.target.closest('[data-clear]') && confirm('Reset every par you changed back to the book par for its class?')) {

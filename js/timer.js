@@ -51,28 +51,57 @@ export async function unlock() {
   s.start(0);
 }
 
-function tone(at, dur, { freq, vol }) {
+// Beep sounds, picked in Settings. attack is the fade-in; decay sounds fade out like a
+// struck bell instead of holding; harm adds a quiet octave above for warmth; len is the
+// start beep's length (the par double beep keeps its own short length).
+export const SOUNDS = {
+  classic: { label: 'Classic, 1000 Hz, same as the bot', freq: 1000, attack: 0.012 },
+  mellow: { label: 'Low and mellow, 520 Hz', freq: 520, attack: 0.035, harm: 0.15 },
+  chime: { label: 'Chime, 880 Hz, fades out', freq: 880, attack: 0.008, decay: true, harm: 0.25, len: 0.35 },
+  wood: { label: 'Wood block, short tap', freq: 600, attack: 0.004, decay: true, type: 'triangle', len: 0.15 },
+  sharp: { label: 'Sharp, 3000 Hz, like a shot timer', freq: 3000, attack: 0.012 },
+};
+export const DEFAULT_SOUND = 'classic';
+
+// b is { sound, vol }. Returns the oscillators, so they can be stopped.
+function tone(at, dur, { sound, vol }) {
+  const s = SOUNDS[sound] || SOUNDS[DEFAULT_SOUND];
   const c = audio();
-  const o = c.createOscillator();
-  const g = c.createGain();
-  const fade = 0.012;
-  o.type = 'sine';
-  o.frequency.value = freq;
-  g.gain.setValueAtTime(0, at);
-  g.gain.linearRampToValueAtTime(vol, at + fade);
-  g.gain.setValueAtTime(vol, at + dur - fade);
-  g.gain.linearRampToValueAtTime(0, at + dur);
-  o.connect(g).connect(c.destination);
-  o.start(at);
-  o.stop(at + dur + 0.02);
-  return o;
+  const out = c.createGain();
+  out.connect(c.destination);
+  const g = out.gain;
+  const attack = Math.min(s.attack, dur / 3);
+  g.setValueAtTime(0, at);
+  g.linearRampToValueAtTime(vol, at + attack);
+  if (s.decay) {
+    g.exponentialRampToValueAtTime(0.001, at + dur);
+    g.linearRampToValueAtTime(0, at + dur + 0.01);
+  } else {
+    g.setValueAtTime(vol, at + dur - attack);
+    g.linearRampToValueAtTime(0, at + dur);
+  }
+  const osc = (freq, level) => {
+    const o = c.createOscillator();
+    o.type = s.type || 'sine';
+    o.frequency.value = freq;
+    const og = c.createGain();
+    og.gain.value = level;
+    o.connect(og).connect(out);
+    o.start(at);
+    o.stop(at + dur + 0.03);
+    return o;
+  };
+  const nodes = [osc(s.freq, 1)];
+  if (s.harm) nodes.push(osc(s.freq * 2, s.harm));
+  return nodes;
 }
 
 const START_LEN = 0.2, CHIRP = 0.08, GAP = 0.06;
 const PAR_LEN = CHIRP * 2 + GAP;
 
-const startBeep = (at, b) => [tone(at, START_LEN, b)];
-const parBeep = (at, b) => [tone(at, CHIRP, b), tone(at + CHIRP + GAP, CHIRP, b)];
+const startLen = b => (SOUNDS[b.sound] || SOUNDS[DEFAULT_SOUND]).len || START_LEN;
+const startBeep = (at, b) => tone(at, startLen(b), b);
+const parBeep = (at, b) => [...tone(at, CHIRP, b), ...tone(at + CHIRP + GAP, CHIRP, b)];
 
 export async function testBeep(beep) {
   await unlock();
@@ -225,7 +254,7 @@ export async function runDrill({ getPars, delay, reps, rest, beep, onPhase, sign
         onPhase({ phase: 'ready', rep, reps, start: times[0], beepTimes: times });
         await waitUntil(times[0]);
         onPhase({ phase: 'beeps', rep, reps, beepTimes: times });
-        end = times[times.length - 1] + START_LEN;
+        end = times[times.length - 1] + startLen(beep);
       } else {
         const pars = checkPars(getPars());
         const start = t + lo + Math.random() * (hi - lo);
