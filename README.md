@@ -1,5 +1,7 @@
 # Dry Fire
 
+**Open it: https://sightpicture.github.io**
+
 The Dry Fire Bot's drills as a web app you can install on a phone or run in any browser.
 Pick your USPSA class, choose a drill or routine, and press Start. The phone plays the
 same beeps as the bot: a random delay, a start beep, then a double beep at each par.
@@ -20,13 +22,11 @@ a drill, edit that file in the same format and publish again. Nothing else needs
 | `tools/serve.ps1` | Local test server: `powershell -File tools\serve.ps1`, then open http://localhost:8765 |
 | `tools/make-icons.ps1` | Redraws the icons |
 
-## Publishing on GitHub Pages
+## Publishing
 
-1. Make a new public repository on GitHub, for example `dryfire`.
-2. Upload everything in this folder to it.
-3. In the repository go to **Settings > Pages**, set the source to **Deploy from a branch**,
-   pick `main` and `/ (root)`, and save.
-4. After a minute the app is at `https://<your-username>.github.io/dryfire/`. Share that link.
+The app lives in the `sightpicture` organization's repository `sightpicture.github.io`, and
+GitHub Pages serves the `main` branch at https://sightpicture.github.io. Push to `main` and
+the site updates within a minute.
 
 When you add or rename a file, also bump `VERSION` in `sw.js` so installed copies pick it up.
 Changes to existing files show up the second time someone opens the app.
