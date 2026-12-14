@@ -1,5 +1,5 @@
 import { parseDrills, CLASSES, parsePars, parseDelay, shiftPars, ParError, MAX_REPS, MAX_REST } from './drills.js';
-import { unlock, runDrill, testBeep, now } from './timer.js';
+import { unlock, runDrill, testBeep, now, voice } from './timer.js';
 
 // ---------- storage ----------
 const store = {
@@ -11,11 +11,41 @@ const store = {
 };
 
 const state = {
-  doc: null,
+  book: null,          // what DRILLS.md says
+  drills: [],          // your drills first, then the book's
+  routines: [],
+  custom: { drills: [], routines: [], ...store.get('custom', {}) },
   cls: store.get('class', null),
-  settings: { delay: '2-4', pitch: 'soft', volume: 0.8, ...store.get('settings', {}) },
+  settings: { delay: '2-4', pitch: 'soft', volume: 0.8, voice: true, ...store.get('settings', {}) },
 };
 const cls = () => state.cls || 'B';
+const MY_DRILLS = 'My drills';
+
+// ---------- your own drills and routines (saved on this device) ----------
+function saveCustom() { store.set('custom', state.custom); rebuild(); }
+const newId = prefix => prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+
+function customToDrill(c) {
+  return {
+    id: c.id, title: c.title, category: MY_DRILLS, custom: true,
+    targets: c.targets, start: c.start, do: c.do, reps: c.reps, rest: c.rest,
+    pars: Object.fromEntries(CLASSES.map(k => [k, c.par])),
+    uses: new Set(c.uses),
+  };
+}
+
+function rebuild() {
+  state.drills = [...state.custom.drills.map(customToDrill), ...state.book.drills];
+  const byId = new Map(state.drills.map(d => [d.id, d]));
+  const mine = state.custom.routines.map(r => ({
+    id: r.id, title: r.title, about: r.about, custom: true,
+    steps: r.steps.map(s => {
+      const d = byId.get(s.drillId);
+      return { title: d ? d.title : 'Deleted drill', reps: s.reps, drill: d || null };
+    }),
+  }));
+  state.routines = [...mine, ...state.book.routines];
+}
 
 // ---------- helpers ----------
 const $ = (s, r = document) => r.querySelector(s);
@@ -23,15 +53,22 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const fmt = n => n.toFixed(2);
 const fmtPars = a => (a && a.length ? a.map(fmt).join(' / ') : '-');
 const same = (a, b) => a && b && a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < 1e-9);
-const drillById = id => state.doc.drills.find(d => d.id === id);
-const routineById = id => state.doc.routines.find(r => r.id === id);
+const drillById = id => state.drills.find(d => d.id === id);
+const routineById = id => state.routines.find(r => r.id === id);
+const customDrill = id => state.custom.drills.find(c => c.id === id);
 
 function bookPars(d) { return d.pars[cls()] || d.pars.GM || [1]; }
 function parFor(d) {
+  if (d.custom) return customDrill(d.id)?.par || d.pars.GM;
   const mine = store.get('pars', {})[`${d.id}:${cls()}`];
   return mine || bookPars(d);
 }
 function setPar(d, pars) {
+  if (d.custom) {
+    const c = customDrill(d.id);
+    if (c) { c.par = pars; saveCustom(); }
+    return;
+  }
   const all = store.get('pars', {});
   const key = `${d.id}:${cls()}`;
   if (same(pars, bookPars(d))) delete all[key]; else all[key] = pars;
@@ -43,14 +80,41 @@ function delayRange() {
   try { return parseDelay(state.settings.delay); } catch { return [2, 4]; }
 }
 
+// The paster wall, drawn as vectors so it stays sharp on any screen.
+// (DRILLS.md links assets/wall.png for reading on GitHub; the app draws this instead.)
+function wallDiagram() {
+  const block = x => `<rect x="${x - 18}" y="58" width="36" height="36" fill="#C9A46A" stroke="#7A5A2E" stroke-width="1.5"/>
+    <path d="M${x} 58v36M${x - 18} 76h36" stroke="#7A5A2E" stroke-width="1.5"/>`;
+  const label = (x, y, t) => `<text x="${x}" y="${y}" class="w-t">${t}</text>`;
+  const cap = (x, a, b) => `<text x="${x}" y="116" class="w-c">${a}</text><text x="${x}" y="130" class="w-c dim">${b}</text>`;
+  return `<svg class="wall-svg" viewBox="0 0 360 252" role="img"
+    aria-label="Paster wall: four targets at eye height, 3 feet apart. T1 and T4 are 2 by 2 paster blocks, T2 is one paster, T3 is one paster with the bottom half taped. Stand 10 feet back.">
+    <rect x="4" y="4" width="352" height="172" rx="5" fill="#E8E3D6"/>
+    <text x="180" y="24" class="w-c">All 4 targets at eye height</text>
+    ${label(60, 50, 'T1')}${block(60)}
+    ${label(140, 68, 'T2')}<rect x="131" y="76" width="18" height="18" fill="#C9A46A" stroke="#7A5A2E" stroke-width="1.5"/>
+    ${label(220, 68, 'T3')}<rect x="211" y="76" width="18" height="18" fill="#C9A46A" stroke="#7A5A2E" stroke-width="1.5"/>
+      <rect x="211" y="85" width="18" height="9" fill="#1E1F22"/>
+    ${label(300, 50, 'T4')}${block(300)}
+    ${cap(60, '2x2 block', '~10 yd')}${cap(140, '1 paster', '~20 yd')}
+    ${cap(220, 'Half taped', 'Hard cover')}${cap(300, '2x2 block', '~10 yd')}
+    <path d="M60 158H300M60 152v12M140 152v12M220 152v12M300 152v12" stroke="#5A5E66" stroke-width="1.5"/>
+    <text x="100" y="149" class="w-c">3 ft</text><text x="180" y="149" class="w-c">3 ft</text><text x="260" y="149" class="w-c">3 ft</text>
+    <path d="M180 222V186" stroke="#F0B232" stroke-width="2.5"/><path d="M173 194l7-10 7 10z" fill="#F0B232"/>
+    <circle cx="180" cy="236" r="8" fill="#F0B232"/>
+    <text x="196" y="212" class="w-a">Stand 10 ft back</text>
+  </svg>`;
+}
+
 // Tiny Markdown for the wall notes: paragraphs, bold, images, hard line breaks.
 function md(text) {
   return text.split(/\n\s*\n/).map(block => {
     let h = esc(block.trim());
-    h = h.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="$2" alt="$1">');
+    h = h.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (m, alt, src) =>
+      /wall\.png$/i.test(src) ? wallDiagram() : `<img src="${src}" alt="${alt}">`);
     h = h.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
     h = h.replace(/ {2,}\n/g, '<br>').replace(/\n/g, ' ');
-    return h.startsWith('<img') ? `<figure>${h}</figure>` : `<p>${h}</p>`;
+    return /^<(img|svg)/.test(h) ? `<figure>${h}</figure>` : `<p>${h}</p>`;
   }).join('');
 }
 
@@ -82,23 +146,34 @@ function classHint() {
   return state.cls ? '' : `<p class="hint">Pars below are for class B. Tap your class at the top to set them for you.</p>`;
 }
 
+function drillRows(list) {
+  return `<ul class="rows">${list.map(d => {
+    const mine = parFor(d), changed = !d.custom && !same(mine, bookPars(d));
+    return `<li><a class="row" href="#/drill/${encodeURIComponent(d.id)}">
+      <span class="row-main"><span class="row-title">${esc(d.title)}</span>
+      <span class="row-sub">${d.reps} reps${d.uses.size ? `, ${[...d.uses].join(' ')}` : ''}</span></span>
+      <span class="row-par${changed ? ' mine' : ''}">${fmtPars(mine)}</span></a></li>`;
+  }).join('')}</ul>`;
+}
+
 function renderDrills() {
   const groups = [];
-  for (const d of state.doc.drills) {
+  for (const d of state.book.drills) {
     let g = groups.find(x => x.name === d.category);
     if (!g) groups.push(g = { name: d.category, drills: [] });
     g.drills.push(d);
   }
-  view(classHint() + groups.map(g => `
+  const mine = state.drills.filter(d => d.custom);
+  view(classHint() + `
+    <section class="group">
+      <div class="group-head"><h2 class="group-name">${MY_DRILLS}</h2>
+        <a class="small-btn" href="#/drill-edit/new">New drill</a></div>
+      ${mine.length ? drillRows(mine)
+        : '<p class="hint empty">Make your own drill, or open any drill below and copy it to change it.</p>'}
+    </section>` + groups.map(g => `
     <section class="group">
       <h2 class="group-name">${esc(g.name)}</h2>
-      <ul class="rows">${g.drills.map(d => {
-        const mine = parFor(d), changed = !same(mine, bookPars(d));
-        return `<li><a class="row" href="#/drill/${encodeURIComponent(d.id)}">
-          <span class="row-main"><span class="row-title">${esc(d.title)}</span>
-          <span class="row-sub">${d.reps} reps${d.uses.size ? `, ${[...d.uses].join(' ')}` : ''}</span></span>
-          <span class="row-par${changed ? ' mine' : ''}">${fmtPars(mine)}</span></a></li>`;
-      }).join('')}</ul>
+      ${drillRows(g.drills)}
     </section>`).join(''));
 }
 
@@ -114,17 +189,20 @@ function renderDrill(id) {
       <button type="button" class="adj" data-adj="-0.1" aria-label="Lower par by a tenth">−0.1</button>
       <div class="par-read">
         <div class="par-num${pars.length > 1 ? ' multi' : ''}">${fmtPars(pars)}</div>
-        <div class="par-cap">Your par, class ${cls()}${changed
-          ? `<br>Book par ${fmtPars(book)} <button type="button" class="link" data-reset>Reset</button>` : ''}</div>
+        <div class="par-cap">${d.custom ? 'Your par' : `Your par, class ${cls()}${changed
+          ? `<br>Book par ${fmtPars(book)} <button type="button" class="link" data-reset>Reset</button>` : ''}`}</div>
       </div>
       <button type="button" class="adj" data-adj="0.1" aria-label="Raise par by a tenth">+0.1</button>
     </section>
     <dl class="panel">
-      <dt>Targets</dt><dd>${esc(d.targets)}</dd>
-      <dt>Start</dt><dd>${esc(d.start)}</dd>
-      <dt>Do</dt><dd>${esc(d.do)}</dd>
+      ${d.targets ? `<dt>Targets</dt><dd>${esc(d.targets)}</dd>` : ''}
+      ${d.start ? `<dt>Start</dt><dd>${esc(d.start)}</dd>` : ''}
+      ${d.do ? `<dt>Do</dt><dd>${esc(d.do)}</dd>` : ''}
       <dt>Reps</dt><dd>${d.reps} reps, ${d.rest}s rest between reps</dd>
     </dl>
+    <p class="actions">${d.custom
+      ? `<a class="small-btn" href="#/drill-edit/${encodeURIComponent(d.id)}">Edit drill</a>`
+      : `<a class="small-btn" href="#/drill-edit/new/${encodeURIComponent(d.id)}">Copy to ${MY_DRILLS}</a>`}</p>
     <div class="cta"><button type="button" class="go" data-start>Start drill</button></div>`);
   $('#view').onclick = e => {
     const adj = e.target.closest('[data-adj]');
@@ -142,14 +220,29 @@ function drillStep(d, reps) {
   };
 }
 
-function renderRoutines() {
-  view(classHint() + `<ul class="rows">${state.doc.routines.map(r => {
+function routineRows(list) {
+  return `<ul class="rows">${list.map(r => {
     const reps = r.steps.reduce((n, s) => n + s.reps, 0);
     return `<li><a class="row" href="#/routine/${encodeURIComponent(r.id)}">
       <span class="row-main"><span class="row-title">${esc(r.title)}</span>
       <span class="row-sub">${esc(r.about)}</span></span>
       <span class="row-count">${r.steps.length} drills<br>${reps} reps</span></a></li>`;
-  }).join('')}</ul>`);
+  }).join('')}</ul>`;
+}
+
+function renderRoutines() {
+  const mine = state.routines.filter(r => r.custom);
+  view(classHint() + `
+    <section class="group">
+      <div class="group-head"><h2 class="group-name">My routines</h2>
+        <a class="small-btn" href="#/routine-edit/new">New routine</a></div>
+      ${mine.length ? routineRows(mine)
+        : '<p class="hint empty">Put any drills together in your own order, or copy a routine below to change it.</p>'}
+    </section>
+    <section class="group">
+      <h2 class="group-name">Routines</h2>
+      ${routineRows(state.book.routines)}
+    </section>`);
 }
 
 function renderRoutine(id) {
@@ -163,9 +256,13 @@ function renderRoutine(id) {
     <ol class="steps">${r.steps.map(s => s.drill
       ? `<li><a href="#/drill/${encodeURIComponent(s.drill.id)}"><span>${esc(s.title)}</span>
           <span class="step-meta">× ${s.reps}, par ${fmtPars(parFor(s.drill))}</span></a></li>`
-      : `<li class="missing"><span>${esc(s.title)}</span><span class="step-meta">Not found in the drill list</span></li>`).join('')}
+      : `<li class="missing"><span>${esc(s.title)}</span><span class="step-meta">Not in the drill list</span></li>`).join('')}
     </ol>
-    ${missing.length ? `<p class="hint">Steps marked "not found" will be skipped. Check their names in DRILLS.md.</p>` : ''}
+    ${missing.length ? `<p class="hint">Crossed-out steps will be skipped. ${r.custom
+      ? 'Their drill was deleted.' : 'Check their names in DRILLS.md.'}</p>` : ''}
+    <p class="actions">${r.custom
+      ? `<a class="small-btn" href="#/routine-edit/${encodeURIComponent(r.id)}">Edit routine</a>`
+      : `<a class="small-btn" href="#/routine-edit/new/${encodeURIComponent(r.id)}">Copy to My routines</a>`}</p>
     <div class="cta"><button type="button" class="go" data-start>Start routine</button></div>`);
   $('#view').onclick = e => {
     if (!e.target.closest('[data-start]')) return;
@@ -221,12 +318,251 @@ function renderTimer() {
   };
 }
 
-function renderWall() {
+// ---------- make or change your own drill ----------
+function intIn(v, lo, hi, what) {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < lo || n > hi) throw new ParError(`${what} must be a whole number from ${lo} to ${hi}.`);
+  return n;
+}
+function restIn(v) {
+  const n = Number(v);
+  if (!(n >= 0 && n <= MAX_REST)) throw new ParError(`Rest must be between 0 and ${MAX_REST} seconds.`);
+  return n;
+}
+function showError(form, ex) {
+  if (!(ex instanceof ParError)) throw ex;
+  const err = $('.error', form);
+  err.textContent = ex.message;
+  err.hidden = false;
+  err.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+
+function renderDrillEdit(id, fromId) {
+  const raw = id === 'new' ? null : customDrill(id);
+  if (id !== 'new' && !raw) return notFound('That drill was deleted.', '#/drills', 'All drills');
+  const from = !raw && fromId ? drillById(fromId) : null;
+  const v = raw || (from
+    ? { title: `${from.title} (mine)`, targets: from.targets, uses: [...from.uses], start: from.start,
+        do: from.do, reps: from.reps, rest: from.rest, par: parFor(from) }
+    : { title: '', targets: 'Standard wall.', uses: [], start: '', do: '', reps: 8, rest: 5, par: [1.5] });
+  const back = raw ? `#/drill/${encodeURIComponent(raw.id)}` : from ? `#/drill/${encodeURIComponent(from.id)}` : '#/drills';
   view(`
-    <h2 class="title">Standard wall</h2>
-    <div class="prose">${md(state.doc.wall)}</div>
-    <h2 class="title small">Setting your par</h2>
-    <div class="prose">${md(state.doc.howto)}</div>`);
+    <a class="back" href="${back}">‹ Back</a>
+    <h2 class="title">${raw ? 'Edit drill' : from ? 'Copy drill' : 'New drill'}</h2>
+    <form class="form" id="drill-form" novalidate>
+      <label>Name<input name="title" maxlength="60" autocomplete="off" value="${esc(v.title)}"></label>
+      <fieldset><legend>Targets it uses</legend>
+        <div class="pick-targets">${['T1', 'T2', 'T3', 'T4'].map(t => `<label class="check">
+          <input type="checkbox" name="uses" value="${t}" ${v.uses.includes(t) ? 'checked' : ''}> ${t}</label>`).join('')}</div>
+      </fieldset>
+      <label>Setup notes<input name="targets" autocomplete="off" value="${esc(v.targets)}">
+        <small>Anything about the targets or where to stand</small></label>
+      <label>Start position<input name="start" autocomplete="off" value="${esc(v.start)}"
+        placeholder="Holstered, hands relaxed at sides"></label>
+      <label>What to do<textarea name="do" rows="4" placeholder="At the beep, draw and press once on T1.">${esc(v.do)}</textarea></label>
+      <div class="two">
+        <label>Reps<input name="reps" type="number" inputmode="numeric" min="1" max="${MAX_REPS}" value="${v.reps}"></label>
+        <label>Rest, seconds<input name="rest" type="number" inputmode="decimal" min="0" max="${MAX_REST}" step="0.5" value="${v.rest}"></label>
+      </div>
+      <label>Par, in seconds<input name="par" inputmode="decimal" autocomplete="off" value="${esc(v.par.join(', '))}">
+        <small>One par like 1.5, or one for each beep like 1.0, 2.35</small></label>
+      <p class="error" role="alert" hidden></p>
+      <div class="form-actions">
+        ${raw ? '<button type="button" class="ghost danger" data-delete>Delete drill</button>' : ''}
+        <button class="go">Save drill</button>
+      </div>
+    </form>`);
+  const form = $('#drill-form');
+  form.onsubmit = e => {
+    e.preventDefault();
+    const f = new FormData(form);
+    try {
+      const title = String(f.get('title')).trim();
+      if (!title) throw new ParError('Give the drill a name.');
+      const next = {
+        title,
+        uses: f.getAll('uses'),
+        targets: String(f.get('targets')).trim(),
+        start: String(f.get('start')).trim(),
+        do: String(f.get('do')).trim(),
+        reps: intIn(f.get('reps'), 1, MAX_REPS, 'Reps'),
+        rest: restIn(f.get('rest')),
+        par: parsePars(f.get('par')),
+      };
+      let saved = raw;
+      if (raw) Object.assign(raw, next);
+      else state.custom.drills.unshift(saved = { id: newId('my-'), ...next });
+      saveCustom();
+      location.hash = `#/drill/${encodeURIComponent(saved.id)}`;
+    } catch (ex) { showError(form, ex); }
+  };
+  form.onclick = e => {
+    if (!e.target.closest('[data-delete]')) return;
+    if (!confirm(`Delete "${raw.title}"? Your routines that use it will skip it.`)) return;
+    state.custom.drills = state.custom.drills.filter(c => c.id !== raw.id);
+    saveCustom();
+    location.hash = '#/drills';
+  };
+}
+
+// ---------- make or change your own routine ----------
+function renderRoutineEdit(id, fromId) {
+  const raw = id === 'new' ? null : state.custom.routines.find(r => r.id === id);
+  if (id !== 'new' && !raw) return notFound('That routine was deleted.', '#/routines', 'All routines');
+  const from = !raw && fromId ? routineById(fromId) : null;
+  const v = raw
+    ? { title: raw.title, about: raw.about, steps: raw.steps.map(s => ({ ...s })) }
+    : from
+      ? { title: `${from.title} (mine)`, about: from.about,
+          steps: from.steps.filter(s => s.drill).map(s => ({ drillId: s.drill.id, reps: s.reps })) }
+      : { title: '', about: '', steps: [] };
+  const steps = v.steps;
+  const back = raw ? `#/routine/${encodeURIComponent(raw.id)}` : from ? `#/routine/${encodeURIComponent(from.id)}` : '#/routines';
+
+  const groups = [];
+  for (const d of state.drills) {
+    let g = groups.find(x => x.name === d.category);
+    if (!g) groups.push(g = { name: d.category, drills: [] });
+    g.drills.push(d);
+  }
+  const options = sel => groups.map(g => `<optgroup label="${esc(g.name)}">${g.drills.map(d =>
+    `<option value="${esc(d.id)}" ${d.id === sel ? 'selected' : ''}>${esc(d.title)}</option>`).join('')}</optgroup>`).join('');
+
+  view(`
+    <a class="back" href="${back}">‹ Back</a>
+    <h2 class="title">${raw ? 'Edit routine' : from ? 'Copy routine' : 'New routine'}</h2>
+    <form class="form" id="routine-form" novalidate>
+      <label>Name<input name="title" maxlength="60" autocomplete="off" value="${esc(v.title)}"></label>
+      <label>Description<input name="about" maxlength="120" autocomplete="off" value="${esc(v.about)}"
+        placeholder="What this session is for"></label>
+      <fieldset><legend>Drills, in order</legend>
+        <ol class="step-list"></ol>
+        <button type="button" class="ghost" data-add>Add a drill</button>
+      </fieldset>
+      <p class="error" role="alert" hidden></p>
+      <div class="form-actions">
+        ${raw ? '<button type="button" class="ghost danger" data-delete>Delete routine</button>' : ''}
+        <button class="go">Save routine</button>
+      </div>
+    </form>`);
+  const form = $('#routine-form');
+  const list = $('.step-list', form);
+  const drawSteps = () => {
+    list.innerHTML = steps.length ? steps.map((s, i) => `
+      <li class="step-edit">
+        <select data-i="${i}" aria-label="Drill ${i + 1}">${options(s.drillId)}</select>
+        <label class="reps-in">×<input type="number" data-reps="${i}" min="1" max="${MAX_REPS}" value="${s.reps}" aria-label="Reps for drill ${i + 1}"></label>
+        <span class="step-btns">
+          <button type="button" data-move="${i}" data-by="-1" aria-label="Move drill ${i + 1} up" ${i ? '' : 'disabled'}>↑</button>
+          <button type="button" data-move="${i}" data-by="1" aria-label="Move drill ${i + 1} down" ${i < steps.length - 1 ? '' : 'disabled'}>↓</button>
+          <button type="button" data-remove="${i}" aria-label="Remove drill ${i + 1}">✕</button>
+        </span>
+      </li>`).join('') : '<li class="hint empty">No drills yet. Add one below.</li>';
+  };
+  drawSteps();
+  list.onchange = e => {
+    const t = e.target;
+    if (t.dataset.i != null) steps[t.dataset.i].drillId = t.value;
+    if (t.dataset.reps != null) steps[t.dataset.reps].reps = Number(t.value);
+  };
+  form.onclick = e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.add != null) {
+      const d = state.drills[0];
+      steps.push({ drillId: d.id, reps: Math.min(d.reps, 5) });
+      drawSteps();
+      list.lastElementChild.querySelector('select').focus();
+    } else if (b.dataset.move != null) {
+      const i = Number(b.dataset.move), j = i + Number(b.dataset.by);
+      [steps[i], steps[j]] = [steps[j], steps[i]];
+      drawSteps();
+    } else if (b.dataset.remove != null) {
+      steps.splice(Number(b.dataset.remove), 1);
+      drawSteps();
+    } else if (b.dataset.delete != null) {
+      if (!confirm(`Delete "${raw.title}"?`)) return;
+      state.custom.routines = state.custom.routines.filter(r => r.id !== raw.id);
+      saveCustom();
+      location.hash = '#/routines';
+    }
+  };
+  form.onsubmit = e => {
+    e.preventDefault();
+    const f = new FormData(form);
+    try {
+      const title = String(f.get('title')).trim();
+      if (!title) throw new ParError('Give the routine a name.');
+      if (!steps.length) throw new ParError('Add at least one drill.');
+      steps.forEach((s, i) => { s.reps = intIn(s.reps, 1, MAX_REPS, `Reps for drill ${i + 1}`); });
+      const next = { title, about: String(f.get('about')).trim(), steps: steps.map(s => ({ drillId: s.drillId, reps: s.reps })) };
+      let saved = raw;
+      if (raw) Object.assign(raw, next);
+      else state.custom.routines.unshift(saved = { id: newId('myr-'), ...next });
+      saveCustom();
+      location.hash = `#/routine/${encodeURIComponent(saved.id)}`;
+    } catch (ex) { showError(form, ex); }
+  };
+}
+
+// ---------- instructions ----------
+function renderInstructions() {
+  view(`
+    <h2 class="title">Instructions</h2>
+    <p class="safety"><strong>Dry fire only.</strong> Unload the gun and check it twice. No live ammo in the room. Point it only at the wall.</p>
+
+    <nav class="toc" aria-label="On this page">
+      <a href="#/instructions/wall">Set up the wall</a>
+      <a href="#/instructions/run">Run a drill</a>
+      <a href="#/instructions/par">Set your par</a>
+      <a href="#/instructions/mine">Your own drills</a>
+      <a href="#/instructions/phone">Phone tips</a>
+    </nav>
+
+    <section id="wall" class="howto">
+      <h3>Set up the wall</h3>
+      <div class="prose">${md(state.book.wall)}</div>
+    </section>
+
+    <section id="run" class="howto">
+      <h3>Run a drill</h3>
+      <ol class="prose">
+        <li>Tap your USPSA class at the top. Every par is set for that class. Not classified yet? Start at C or D.</li>
+        <li>Open a drill. The little wall shows which targets it uses, and the panel says where to start and what to do.</li>
+        <li>Prop the phone where you can see it from 10 feet and press <strong>Start drill</strong>. The screen stays on while it runs.</li>
+        <li>Each rep: you hear the rep number and "Standby" (if voice callouts are on). After a random 2 to 4 seconds comes the <strong>start beep</strong>: go. The <strong>double beep</strong> is your par. Finish before it.</li>
+        <li>Between reps the screen counts down your rest. <strong>Stop</strong> ends the drill any time.</li>
+        <li>A routine runs several drills in a row and pauses between them so you can set up for the next one. Press <strong>Start</strong> when ready, or <strong>Skip</strong>.</li>
+      </ol>
+      <p class="hint">Drills with two pars, like the bill drill, give a double beep at each par.</p>
+    </section>
+
+    <section id="par" class="howto">
+      <h3>Set your par</h3>
+      <div class="prose">${md(state.book.howto)}</div>
+      <p class="hint">Use −0.1 and +0.1 on the drill page, or while it runs: the change applies from the next rep.
+        Your par is saved for that drill and class. <strong>Reset</strong> puts the book par back.</p>
+    </section>
+
+    <section id="mine" class="howto">
+      <h3>Your own drills and routines</h3>
+      <ul class="prose">
+        <li><strong>New drill</strong> at the top of Drills makes one from scratch. Or open any drill and tap <strong>Copy to My drills</strong> to start from it.</li>
+        <li><strong>New routine</strong> on the Routines tab strings any drills together, yours or the book's, in any order with your own rep counts.</li>
+        <li>They're saved on this phone only. Clearing the browser's data deletes them.</li>
+        <li>The <strong>Timer</strong> tab is a plain par timer, like the bot's <code>/par</code>, for anything not in the list.</li>
+      </ul>
+    </section>
+
+    <section id="phone" class="howto">
+      <h3>Phone tips</h3>
+      <ul class="prose">
+        <li><strong>Install it:</strong> Android Chrome menu, then Add to Home screen. iPhone Safari Share, then Add to Home Screen. It then works with no signal.</li>
+        <li><strong>No sound on iPhone?</strong> Turn the ring switch off silent, and turn the volume up.</li>
+        <li><strong>Settings</strong> (gear, top right): start delay, soft or sharp beep, volume, and voice callouts on or off.</li>
+        <li>On a computer it works in any browser too.</li>
+      </ul>
+    </section>`);
 }
 
 function notFound(msg, href, label) {
@@ -236,18 +572,22 @@ function notFound(msg, href, label) {
 // ---------- router ----------
 let lastHash = '';
 function route(scroll = true) {
-  if (!state.doc) return;
-  const [, name = 'drills', arg = ''] = (location.hash || '#/drills').split('/');
-  const id = decodeURIComponent(arg);
-  const tab = { drill: 'drills', routine: 'routines' }[name] || name;
-  document.querySelectorAll('.tabs a').forEach(a => a.setAttribute('aria-current', a.dataset.tab === tab ? 'page' : 'false'));
+  if (!state.book) return;
+  const [, name = 'drills', a = '', b = ''] = (location.hash || '#/drills').split('/');
+  const id = decodeURIComponent(a), id2 = decodeURIComponent(b);
+  const tab = {
+    drill: 'drills', 'drill-edit': 'drills', routine: 'routines', 'routine-edit': 'routines', wall: 'instructions',
+  }[name] || name;
+  document.querySelectorAll('.tabs a').forEach(t => t.setAttribute('aria-current', t.dataset.tab === tab ? 'page' : 'false'));
   $('#view').onclick = null;
   ({
-    drills: renderDrills, drill: () => renderDrill(id),
-    routines: renderRoutines, routine: () => renderRoutine(id),
-    timer: renderTimer, wall: renderWall,
+    drills: renderDrills, drill: () => renderDrill(id), 'drill-edit': () => renderDrillEdit(id, id2),
+    routines: renderRoutines, routine: () => renderRoutine(id), 'routine-edit': () => renderRoutineEdit(id, id2),
+    timer: renderTimer, instructions: renderInstructions, wall: renderInstructions,
   }[name] || renderDrills)();
-  if (scroll && location.hash !== lastHash) window.scrollTo(0, 0);
+  const section = tab === 'instructions' && id && document.getElementById(id);
+  if (section) section.scrollIntoView({ block: 'start' });
+  else if (scroll && location.hash !== lastHash) window.scrollTo(0, 0);
   lastHash = location.hash;
 }
 
@@ -274,8 +614,12 @@ function openRun(plan) {
   const onPop = () => close(true);
   addEventListener('popstate', onPop);
 
+  const talk = () => state.settings.voice && voice.supported;
+  const say = text => { if (talk()) voice.say(text); };
+
   function close(fromPop = false) {
     run.ctrl?.abort();
+    voice.stop();
     cancelAnimationFrame(run.raf);
     removeEventListener('popstate', onPop);
     wake.release();
@@ -297,7 +641,7 @@ function openRun(plan) {
   }
 
   // Routines pause between drills so you can set up for the next one.
-  function upNext(heading) {
+  function upNext(heading, speak = true) {
     const s = plan.steps[run.step];
     const d = s.drill;
     screen(`
@@ -318,6 +662,7 @@ function openRun(plan) {
       skip: () => advance(),
       start: () => go(),
     });
+    if (run.step > 0 && speak) say(`Next: ${s.title}. ${s.reps} reps.`);
   }
 
   function advance() {
@@ -343,10 +688,12 @@ function openRun(plan) {
       close: () => close(),
       again: () => { run.step = 0; go(); },
     });
+    if (!stopped) say(routine ? 'Routine done.' : 'Drill done.');
   }
 
   async function go() {
     const s = plan.steps[run.step];
+    if (talk()) voice.prime(); // must happen inside the tap, before any await
     await unlock();
     run.ctrl = new AbortController();
     run.phase = null;
@@ -367,7 +714,7 @@ function openRun(plan) {
       </div>`, {
       down: () => { s.adjust(-0.1); showPar(); },
       up: () => { s.adjust(0.1); showPar(); },
-      stop: () => { run.ctrl.abort(); plan.routine ? upNext('Stopped. Run it again or move on') : finished(true); },
+      stop: () => { run.ctrl.abort(); voice.stop(); plan.routine ? upNext('Stopped. Run it again or move on', false) : finished(true); },
     });
     // A par change applies from the next rep's start beep.
     const showPar = () => { el.querySelector('.run-par strong').textContent = fmtPars(s.getPars()); };
@@ -376,6 +723,9 @@ function openRun(plan) {
       await runDrill({
         getPars: s.getPars, delay: delayRange(), reps: s.reps, rest: s.rest,
         beep: beepOpts(), signal: run.ctrl.signal, onPhase: p => { run.phase = p; },
+        announce: talk() ? (rep, reps) => voice.say(
+          rep === 1 ? `${s.title}. ${reps > 1 ? `${reps} reps. ` : ''}Standby.`
+            : rep === reps ? 'Last rep. Standby.' : `Rep ${rep}. Standby.`) : null,
       });
     } catch (e) {
       if (e.name === 'AbortError') return;
@@ -393,7 +743,8 @@ function openRun(plan) {
       const t = now();
       phase = p.phase;
       el.querySelector('.rep').textContent = `Rep ${p.rep} of ${p.reps}`;
-      if (p.phase === 'ready') { big = 'Ready'; cap = 'Wait for the beep'; }
+      if (p.phase === 'announce') { big = 'Ready'; cap = 'Standby'; phase = 'ready'; }
+      else if (p.phase === 'ready') { big = 'Ready'; cap = 'Wait for the beep'; }
       else if (p.phase === 'go') {
         const last = p.pars[p.pars.length - 1];
         const e = Math.min(Math.max(0, t - p.start), last);
@@ -430,6 +781,9 @@ function openSettings() {
         <label class="radio"><input type="radio" name="pitch" value="sharp" ${s.pitch === 'sharp' ? 'checked' : ''}> Sharp, 3000 Hz, like a shot timer</label>
       </fieldset>
       <label>Volume<input name="volume" type="range" min="0.1" max="1" step="0.05" value="${s.volume}"></label>
+      <label class="radio"><input type="checkbox" name="voice" ${s.voice ? 'checked' : ''} ${voice.supported ? '' : 'disabled'}>
+        Voice callouts: rep number and "Standby" before each rep</label>
+      ${voice.supported ? '' : '<p class="hint">This browser can\'t speak, so voice callouts are off.</p>'}
       <button type="button" class="ghost" data-test>Play test beep</button>
       <p class="hint">No sound on iPhone? Turn the ring switch off silent.</p>
       <button type="button" class="ghost danger" data-clear>Reset all my pars to the book</button>
@@ -442,10 +796,15 @@ function openSettings() {
   const form = $('#settings-form');
   const read = () => {
     const f = new FormData(form);
-    return { delay: String(f.get('delay')).trim() || '2-4', pitch: f.get('pitch'), volume: Number(f.get('volume')) };
+    return { delay: String(f.get('delay')).trim() || '2-4', pitch: f.get('pitch'), volume: Number(f.get('volume')),
+      voice: f.get('voice') === 'on' };
   };
   form.onclick = e => {
-    if (e.target.closest('[data-test]')) testBeep({ freq: read().pitch === 'sharp' ? 3000 : 1000, vol: read().volume });
+    if (e.target.closest('[data-test]')) {
+      const r = read();
+      if (r.voice && voice.supported) { voice.prime(); voice.say('Rep 1. Standby.').then(() => testBeep({ freq: r.pitch === 'sharp' ? 3000 : 1000, vol: r.volume })); }
+      else testBeep({ freq: r.pitch === 'sharp' ? 3000 : 1000, vol: r.volume });
+    }
     if (e.target.closest('[data-clear]') && confirm('Reset every par you changed back to the book par for its class?')) {
       store.set('pars', {});
       e.target.closest('[data-clear]').textContent = 'All pars reset';
@@ -479,7 +838,8 @@ async function start() {
   try {
     const res = await fetch('DRILLS.md', { cache: 'no-cache' });
     if (!res.ok) throw new Error(res.status);
-    state.doc = parseDrills(await res.text());
+    state.book = parseDrills(await res.text());
+    rebuild();
   } catch {
     view(`<p class="hint">Couldn't load the drill list. Check your connection, then reopen the app.</p>`);
     return;

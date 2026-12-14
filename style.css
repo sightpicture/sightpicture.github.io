@@ -180,6 +180,76 @@ legend { font-weight: 600; margin-bottom: 6px; }
 .prose img { width: 100%; height: auto; border-radius: 4px; display: block; }
 .prose strong { color: var(--paster); }
 
+/* sharp vector wall diagram */
+.wall-svg { width: 100%; height: auto; display: block; }
+.wall-svg text { font-family: var(--display); text-anchor: middle; }
+.wall-svg .w-t { font-size: 15px; font-weight: 700; fill: var(--wall-ink); }
+.wall-svg .w-c { font-size: 12px; font-weight: 600; fill: var(--wall-ink); }
+.wall-svg .w-c.dim { font-weight: 400; fill: #55585E; }
+.wall-svg .w-a { font-size: 13px; font-weight: 700; fill: var(--amber); text-anchor: start; }
+
+/* ---------- instructions ---------- */
+.safety {
+  margin: 0 0 18px; padding: 12px 14px; border-radius: 6px;
+  background: color-mix(in srgb, var(--red) 18%, var(--slate)); border: 1px solid color-mix(in srgb, var(--red) 50%, var(--slate));
+}
+.toc { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.toc a {
+  padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px;
+  text-decoration: none; font-size: .9rem; color: var(--muted);
+}
+.toc a:hover { color: var(--ink); border-color: var(--muted); }
+.howto { scroll-margin-top: 140px; padding-top: 6px; }
+.howto h3 { font: 700 1.45rem/1.15 var(--display); margin: 26px 0 10px; }
+.howto ol.prose, .howto ul.prose { padding-left: 1.3em; }
+.howto li { margin-bottom: 8px; }
+.howto li::marker { color: var(--paster); font-weight: 700; }
+
+/* ---------- my drills / routines ---------- */
+.group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.group-head .group-name { margin-bottom: 4px; }
+.small-btn {
+  display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px;
+  border: 2px solid var(--line); border-radius: 6px; text-decoration: none;
+  font: 600 1rem/1 var(--display); color: var(--ink); background: transparent; cursor: pointer;
+}
+.small-btn:hover { border-color: var(--muted); }
+.group-head .small-btn { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); }
+.hint.empty { margin: 6px 0 0; }
+.actions { margin: 16px 0 0; }
+
+.form textarea {
+  padding: 12px 14px; resize: vertical; min-height: 96px;
+  background: var(--slate-2); border: 2px solid var(--line); border-radius: 6px; font: 400 1rem/1.45 var(--body);
+}
+.form textarea:focus { border-color: var(--amber); outline: none; }
+.pick-targets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.form .check {
+  display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px;
+  border: 2px solid var(--line); border-radius: 6px; font: 700 1.1rem var(--display); cursor: pointer;
+}
+.check:has(input:checked) { background: var(--paster); color: var(--tape); border-color: var(--paster-edge); }
+.check input { accent-color: var(--tape); width: 18px; height: 18px; }
+.form-actions { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.form-actions:has(> :nth-child(2)) { grid-template-columns: 1fr 1.4fr; }
+
+.step-list { margin: 0 0 10px; padding: 0 0 0 1.6em; display: grid; gap: 10px; }
+.step-list li.empty { list-style: none; margin-left: -1.6em; }
+.step-list li::marker { font: 700 1.1rem var(--display); color: var(--paster); }
+.step-edit { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+.step-edit select {
+  grid-column: 1 / -1; height: 48px; padding: 0 10px; width: 100%;
+  background: var(--slate-2); color: var(--ink); border: 2px solid var(--line); border-radius: 6px; font: inherit;
+}
+.form .reps-in { display: flex; align-items: center; gap: 6px; font: 700 1.1rem var(--display); }
+.form .reps-in input { width: 84px; height: 44px; }
+.step-btns { display: flex; gap: 6px; justify-self: end; }
+.step-btns button {
+  width: 44px; height: 44px; border-radius: 6px; cursor: pointer;
+  background: var(--slate-2); border: 2px solid var(--line); font-size: 1.1rem;
+}
+.step-btns button:disabled { opacity: .35; cursor: default; }
+
 /* ---------- tabs ---------- */
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;

@@ -37,4 +37,6 @@ Changes to existing files show up the second time someone opens the app.
 - **iPhone (Safari):** open the link, tap Share, then **Add to Home Screen**. Turn the ring switch off silent or you won't hear beeps.
 - **Desktop (Chrome or Edge):** open the link and click the install icon in the address bar, or just use it as a page.
 
-Pars you change and your class are saved on each device.
+Pars you change, your class, and drills and routines you make in the app (My drills,
+My routines) are saved on each device only. Voice callouts use the phone's built-in voice
+and can be turned off in Settings.

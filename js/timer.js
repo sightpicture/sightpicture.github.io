@@ -54,12 +54,52 @@ export async function testBeep(beep) {
 
 const abortError = () => new DOMException('Stopped', 'AbortError');
 
+// Spoken callouts, using the phone's built-in voice.
+function pickVoice() {
+  const voices = speechSynthesis.getVoices();
+  return voices.find(v => /^en[-_]US/i.test(v.lang) && v.localService)
+    || voices.find(v => /^en/i.test(v.lang) && v.localService)
+    || voices.find(v => /^en/i.test(v.lang)) || null;
+}
+
+export const voice = {
+  supported: typeof window !== 'undefined' && 'speechSynthesis' in window,
+  // Phones only allow speech after a tap: call this straight from the tap.
+  prime() {
+    if (!this.supported) return;
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    speechSynthesis.speak(u);
+  },
+  // Resolves when the phrase ends, or after a time limit if the browser never says so.
+  say(text) {
+    if (!this.supported) return Promise.resolve();
+    return new Promise(resolve => {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'en-US';
+      u.rate = 1.05;
+      const v = pickVoice();
+      if (v) u.voice = v;
+      let timer = 0;
+      const done = () => { clearTimeout(timer); resolve(); };
+      timer = setTimeout(done, 1500 + text.split(/\s+/).length * 450);
+      u.onend = done;
+      u.onerror = done;
+      speechSynthesis.speak(u);
+    });
+  },
+  stop() { if (this.supported) speechSynthesis.cancel(); },
+};
+
 /**
  * Run reps of: random delay, start beep, a double beep at each par, rest.
  * getPars() is read at the start of each rep, so a par change applies to the next rep.
- * onPhase gets {phase: 'ready'|'go'|'rest', rep, reps, start?, until?, pars?}.
+ * onPhase gets {phase: 'announce'|'ready'|'go'|'rest', rep, reps, start?, until?, pars?}.
+ * announce(rep, reps), if given, is awaited before each rep's random delay starts,
+ * so a spoken callout never overlaps the start beep.
  */
-export async function runDrill({ getPars, delay, reps, rest, beep, onPhase, signal }) {
+export async function runDrill({ getPars, delay, reps, rest, beep, onPhase, signal, announce }) {
   const c = audio();
   const nodes = [];
   const stopAll = () => nodes.forEach(n => { try { n.stop(); } catch { /* already stopped */ } });
@@ -75,9 +115,20 @@ export async function runDrill({ getPars, delay, reps, rest, beep, onPhase, sign
     tick();
   });
 
+  const abortable = p => Promise.race([p, new Promise((_, reject) => {
+    if (signal.aborted) reject(abortError());
+    signal.addEventListener('abort', () => reject(abortError()), { once: true });
+  })]);
+
   const [lo, hi] = delay;
-  let t = c.currentTime + 1.0; // a moment to get set after pressing Start
+  let t = c.currentTime + (announce ? 0.2 : 1.0); // a moment to get set after pressing Start
   for (let rep = 1; rep <= reps; rep++) {
+    if (announce) {
+      await waitUntil(t);
+      onPhase({ phase: 'announce', rep, reps });
+      await abortable(announce(rep, reps));
+      t = c.currentTime + 0.3;
+    }
     const pars = getPars();
     const start = t + lo + Math.random() * (hi - lo);
     nodes.push(...startBeep(start, beep));

@@ -1,7 +1,7 @@
 // Offline support. Serves the saved copy right away and fetches a fresh one
 // in the background, so edits to DRILLS.md show up on the next open.
 // Bump VERSION when you add or rename a file in FILES.
-const VERSION = 'dryfire-v1';
+const VERSION = 'dryfire-v2';
 const FILES = [
   './',
   'index.html',
