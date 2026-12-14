@@ -1,4 +1,5 @@
-# Draws the app icons: a 2x2 paster block with a red dot on it.
+# OLD placeholder icons (2x2 paster block). Running this overwrites the sightpicture
+# logo icons in icons/. The current icons come from logo/export-icons.ps1.
 # Run from the project folder:  powershell -File tools\make-icons.ps1
 Add-Type -AssemblyName System.Drawing
 $out = Join-Path $PSScriptRoot '..\icons'
