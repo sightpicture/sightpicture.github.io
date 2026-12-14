@@ -173,6 +173,30 @@ Par for every class: **4.00s**
 |---|---|---|---|---|---|
 | 1.15 | 1.20 | 1.35 | 1.55 | 1.90 | 2.85 |
 
+### Strong hand transitions
+
+- **Targets:** Standard wall. Uses T1 to T4.
+- **Start:** Gun up, aimed at T1, strong hand only. Support hand flat on your chest.
+- **Do:** At the beep, press on T1 and drive the dot across T2, T3 and T4, stopping it inside each one. Switch direction every rep.
+- **Reps:** 8, rest 4s between reps
+- **Bot name:** `strong-transitions`
+
+| GM | M | A | B | C | D |
+|---|---|---|---|---|---|
+| 1.05 | 1.10 | 1.25 | 1.40 | 1.75 | 2.60 |
+
+### Weak hand transitions
+
+- **Targets:** Standard wall. Uses T1 to T4.
+- **Start:** Gun up, aimed at T1, weak hand only. Strong hand flat on your chest.
+- **Do:** At the beep, press on T1 and drive the dot across T2, T3 and T4, stopping it inside each one. Switch direction every rep.
+- **Reps:** 8, rest 4s between reps
+- **Bot name:** `weak-transitions`
+
+| GM | M | A | B | C | D |
+|---|---|---|---|---|---|
+| 1.20 | 1.25 | 1.40 | 1.60 | 2.00 | 3.00 |
+
 ### Reload and weak hand
 
 - **Targets:** Standard wall. Uses T1 and T3.
