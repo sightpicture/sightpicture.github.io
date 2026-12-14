@@ -120,7 +120,7 @@ function parseDrill(it, category, problems) {
     const badGap = levels.find(l => !(l.gap[0] >= 0.3 && l.gap[1] >= l.gap[0] && l.gap[1] <= 10));
     if (!(count >= 1 && count <= 50)) problems.push({ message: 'Beeps should start with how many, 1 to 50, like "10 per string".', skip: true });
     else if (written !== levels.length) problems.push({ message: 'every gap range in Beeps needs its seconds, like "1.5-2.5s".', skip: true });
-    else if (new Set(levels.map(l => l.name)).size < levels.length) problems.push({ message: 'two levels in Beeps have the same name. Give each its own.', skip: true });
+    else if (levels.length > 1 && levels.every(l => l.name) && new Set(levels.map(l => l.name)).size < levels.length) problems.push({ message: 'two levels in Beeps have the same name. Give each its own.', skip: true });
     else if (!levels.length || badGap) problems.push({ message: 'Beeps needs gap ranges in seconds from 0.3 to 10, like "random 1-2s apart" or "Easy 1.5-2.5s apart, Hard 0.5-1.5s".', skip: true });
     else if (levels.length > 1 && levels.some(l => !l.name)) problems.push({ message: 'with more than one gap range in Beeps, give each a level name, like "Easy 1.5-2.5s".', skip: true });
     else beeps = { count, gap: levels[0].gap, levels: levels.length > 1 ? levels : null };
