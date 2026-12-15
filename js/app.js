@@ -415,7 +415,7 @@ function renderTimer() {
   const saved = store.get('timer', { par: '2.5', reps: 1, rest: 5 });
   view(`
     <h2 class="title">Par timer</h2>
-    <p class="lede">Your own par, like the bot's <code>/par</code>. Random delay, start beep, then a double beep at each par.</p>
+    <p class="lede">Set your own par. Random delay, start beep, then a double beep at each par.</p>
     <form class="form" id="timer-form" novalidate>
       <label>Par times, in seconds
         <input name="par" inputmode="decimal" autocomplete="off" value="${esc(saved.par)}">
@@ -697,7 +697,7 @@ function renderInstructions() {
         <li><strong>New drill</strong> at the top of Drills makes one from scratch. Or open any drill and tap <strong>Copy to My drills</strong> to start from it.</li>
         <li><strong>New routine</strong> on the Routines tab strings any drills together, yours or the book's, in any order with your own rep counts.</li>
         <li>They're saved on this phone only. Clearing the browser's data deletes them.</li>
-        <li>The <strong>Timer</strong> tab is a plain par timer, like the bot's <code>/par</code>, for anything not in the list.</li>
+        <li>The <strong>Timer</strong> tab is a plain par timer for anything not in the list.</li>
       </ul>
     </section>
 
@@ -709,7 +709,7 @@ function renderInstructions() {
         <li><strong>Settings</strong> (button at the top right): start delay, beep sound, volume, and voice callouts on or off. The <strong>Voice Callouts</strong> switch at the bottom of a drill or routine page, and on the run screen, turns callouts on or off in one tap.</li>
         <li><strong>Beep sounds:</strong> pick one in Settings; tapping a sound plays it. Every drill and the Timer use it.
           <ul>
-            <li><strong>Classic</strong>, 1000 Hz, the same as the Discord bot. The default.</li>
+            <li><strong>Classic</strong>, 1000 Hz. The default.</li>
             <li><strong>Low and mellow</strong>, 520 Hz. The softest on the ears.</li>
             <li><strong>Chime</strong>, 880 Hz. Rings and fades out.</li>
             <li><strong>Wood block</strong>. A short tap.</li>
