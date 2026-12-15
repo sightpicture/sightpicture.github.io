@@ -1,6 +1,6 @@
 // Par timer. Every beep is scheduled on the audio clock, so the gap between
 // the start beep and the par beep is exact even if the screen stutters.
-// Beeps match the Discord bot: 0.2 s start beep, quick double beep at each par.
+// Beeps: 0.2 s start beep, quick double beep at each par.
 
 let ctx = null;
 
@@ -55,7 +55,7 @@ export async function unlock() {
 // struck bell instead of holding; harm adds a quiet octave above for warmth; len is the
 // start beep's length (the par double beep keeps its own short length).
 export const SOUNDS = {
-  classic: { label: 'Classic, 1000 Hz, same as the bot', freq: 1000, attack: 0.012 },
+  classic: { label: 'Classic, 1000 Hz', freq: 1000, attack: 0.012 },
   mellow: { label: 'Low and mellow, 520 Hz', freq: 520, attack: 0.035, harm: 0.15 },
   chime: { label: 'Chime, 880 Hz, fades out', freq: 880, attack: 0.008, decay: true, harm: 0.25, len: 0.35 },
   wood: { label: 'Wood block, short tap', freq: 600, attack: 0.004, decay: true, type: 'triangle', len: 0.15 },

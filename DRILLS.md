@@ -1,6 +1,6 @@
 # Dry Fire Drills
 
-Every preset drill in the Dry Fire Bot (`/drill`, `/drills`, `/routine`, `/wall`). Pars are dry fire pars in seconds. Grandmaster pars are set per drill, and every other USPSA class's par comes from the class percentages (GM 100%, M 95%, A 85%, B 75%, C 60%, D 40%).
+Every preset drill and routine. Pars are dry fire pars in seconds. Grandmaster pars are set per drill, and every other USPSA class's par comes from the class percentages (GM 100%, M 95%, A 85%, B 75%, C 60%, D 40%).
 
 ## Standard wall
 
@@ -26,7 +26,7 @@ Set your par so you make about 7 or 8 of 10 reps. When it gets easy, press **−
 - **Do:** Press the instant you hear each beep. The dot or front sight must not move during the press. A string is 10 beeps with the timing randomized so you can't predict it. You don't need to reset the trigger: after the first press, pull the dead trigger with the same force as a live one. Stay on target the whole string. Run one string strong hand only, then one weak hand only. Pick Easy, Medium or Hard for how close together the beeps come.
 - **Beeps:** 10 per string, at random gaps. Easy 1.5–2.5s apart, Medium 1–2s, Hard 0.5–1.5s
 - **Reps:** 2 strings, rest 10s between strings
-- **Bot name:** `trigger`
+- **ID:** `trigger`
 
 An exercise, not timed. The same for every class.
 
@@ -36,7 +36,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Holstered, hands relaxed at sides.
 - **Do:** At the beep, draw and press once on T1.
 - **Reps:** 10, rest 4s between reps
-- **Bot name:** `draw`
+- **ID:** `draw`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -48,7 +48,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Holstered, hands relaxed at sides.
 - **Do:** At the beep, draw and press once on T2. See the dot settle inside the paster before you press.
 - **Reps:** 10, rest 4s between reps
-- **Bot name:** `draw-far`
+- **ID:** `draw-far`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -60,7 +60,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Holstered, hands relaxed at sides.
 - **Do:** At the beep, draw and press once on the open top half of T3. A press on the tape doesn't count.
 - **Reps:** 8, rest 4s between reps
-- **Bot name:** `draw-hardcover`
+- **ID:** `draw-hardcover`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -72,7 +72,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Holstered, wrists above shoulders.
 - **Do:** At the beep, draw and press once on T1.
 - **Reps:** 10, rest 4s between reps
-- **Bot name:** `surrender`
+- **ID:** `surrender`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -84,7 +84,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Holstered, hands relaxed at sides.
 - **Do:** At the beep, draw, press on T1, snap your eyes to T2 and stop the dot inside the paster. Next rep start on T4 and go to T3.
 - **Reps:** 8, rest 4s between reps
-- **Bot name:** `draw-2`
+- **ID:** `draw-2`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -96,7 +96,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Holstered, hands relaxed at sides.
 - **Do:** At the beep, draw and press on T1, then move the dot to T2, T3 and T4, stopping it inside each one. Go right to left on the next rep.
 - **Reps:** 8, rest 5s between reps
-- **Bot name:** `transitions`
+- **ID:** `transitions`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -108,7 +108,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Gun up, aimed at T1, finger off the trigger.
 - **Do:** At the beep, press on T1 and drive the dot across T2, T3 and T4. Eyes go first, gun follows. Switch direction every rep.
 - **Reps:** 10, rest 4s between reps
-- **Bot name:** `transitions-ready`
+- **ID:** `transitions-ready`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -120,7 +120,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Gun up, aimed at T1.
 - **Do:** At the beep, press on T1, drive the gun to T4 with your legs and hips, then come back to T1. Three stops inside the squares.
 - **Reps:** 8, rest 4s between reps
-- **Bot name:** `wide`
+- **ID:** `wide`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -132,7 +132,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Gun up and aimed at T1, empty or dummy mag in the gun, spare on your belt.
 - **Do:** At the beep, reload and press once on T1.
 - **Reps:** 10, rest 6s between reps
-- **Bot name:** `reload`
+- **ID:** `reload`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -144,7 +144,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Holstered, hands relaxed at sides.
 - **Do:** At the beep, draw and press on T1 (first par beep), reload, and get the dot back inside T1 (second par beep).
 - **Reps:** 6, rest 8s between reps
-- **Bot name:** `shot-reload-shot`
+- **ID:** `shot-reload-shot`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -156,7 +156,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Holstered, hands relaxed at sides.
 - **Do:** At the beep, draw and press once on T1 with your strong hand only. Support hand flat on your chest.
 - **Reps:** 8, rest 4s between reps
-- **Bot name:** `strong-hand`
+- **ID:** `strong-hand`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -168,7 +168,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Gun in your strong hand at low ready.
 - **Do:** At the beep, pass the gun to your weak hand and press once on T1, weak hand only.
 - **Reps:** 8, rest 5s between reps
-- **Bot name:** `weak-hand`
+- **ID:** `weak-hand`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -180,7 +180,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Gun up, aimed at T1, strong hand only. Support hand flat on your chest.
 - **Do:** At the beep, press on T1 and drive the dot across T2, T3 and T4, stopping it inside each one. Switch direction every rep.
 - **Reps:** 8, rest 4s between reps
-- **Bot name:** `strong-transitions`
+- **ID:** `strong-transitions`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -192,7 +192,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Gun up, aimed at T1, weak hand only. Strong hand flat on your chest.
 - **Do:** At the beep, press on T1 and drive the dot across T2, T3 and T4, stopping it inside each one. Switch direction every rep.
 - **Reps:** 8, rest 4s between reps
-- **Bot name:** `weak-transitions`
+- **ID:** `weak-transitions`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -204,7 +204,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Gun up and aimed at T1, empty or dummy mag in the gun, spare on your belt.
 - **Do:** At the beep, reload, switch to weak hand only, and press on the open half of T3.
 - **Reps:** 8, rest 8s between reps
-- **Bot name:** `reload-weak`
+- **ID:** `reload-weak`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -216,7 +216,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Unloaded gun flat on the table, hands flat beside it.
 - **Do:** At the beep, pick the gun up, build your grip and press once on T1.
 - **Reps:** 8, rest 5s between reps
-- **Bot name:** `table-start`
+- **ID:** `table-start`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -228,7 +228,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Facing away from the wall, wrists above shoulders.
 - **Do:** At the beep, turn, then draw (the gun stays holstered until you face the wall) and press once on T1.
 - **Reps:** 8, rest 5s between reps
-- **Bot name:** `turn-draw`
+- **ID:** `turn-draw`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -240,7 +240,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Holstered, two steps to the side of your mark.
 - **Do:** At the beep, draw as you move, land on the mark with the gun already up, and press once on T2. Switch sides every rep.
 - **Reps:** 8, rest 6s between reps
-- **Bot name:** `step-in`
+- **ID:** `step-in`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -252,7 +252,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Holstered, wrists above shoulders.
 - **Do:** At the beep, draw and press on T1 (first par beep), then work the trigger 5 more times while holding the dot inside the square. All 6 done by the second par beep.
 - **Reps:** 6, rest 5s between reps
-- **Bot name:** `bill`
+- **ID:** `bill`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -264,7 +264,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Holstered, hands relaxed at sides.
 - **Do:** At the beep, draw and get 2 sight pictures on T2, 2 on T1, back to T2 for 2, 2 on T4, then 2 more on T2. Change the designated target every few reps.
 - **Reps:** 5, rest 8s between reps
-- **Bot name:** `designated`
+- **ID:** `designated`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -276,7 +276,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Empty gun flat on the table, slide forward. Empty or dummy mag beside it. Hands flat on the table.
 - **Do:** At the beep, pick up the gun, seat the mag, rack the slide and press once on T1.
 - **Reps:** 8, rest 6s between reps
-- **Bot name:** `table-mag`
+- **ID:** `table-mag`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -290,7 +290,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Standing side-on, the wall on your weak-hand side, wrists above shoulders.
 - **Do:** At the beep, turn your feet and hips to the wall, draw as you square up and press once on T1. The gun stays holstered until you face the wall.
 - **Reps:** 8, rest 5s between reps
-- **Bot name:** `pivot`
+- **ID:** `pivot`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -302,7 +302,7 @@ An exercise, not timed. The same for every class.
 - **Start:** On the left mark, holstered, hands relaxed at sides.
 - **Do:** At the beep, draw, press on T1 and stop on T2 (first par beep). Move to the right mark with the gun pointed at the wall and your finger out of the trigger guard, then T3 and T4 (second par beep). Start from the right mark on the next rep.
 - **Reps:** 6, rest 8s between reps
-- **Bot name:** `move-marks`
+- **ID:** `move-marks`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -316,7 +316,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Holstered, wrists above shoulders, eyes already on the plate.
 - **Do:** At the beep, draw straight to the plate and press once.
 - **Reps:** 10, rest 4s between reps
-- **Bot name:** `steel-first`
+- **ID:** `steel-first`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -328,7 +328,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Holstered, wrists above shoulders.
 - **Do:** At the beep, draw and stop the dot inside each plate, stop plate last. Run 5 strings like a real stage.
 - **Reps:** 5, rest 6s between reps
-- **Bot name:** `steel-5`
+- **ID:** `steel-5`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -342,7 +342,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Holstered, hands relaxed at sides.
 - **Do:** At the beep, draw and get 2 sight pictures on each target, reload, switch to weak hand only, then 1 sight picture on each target.
 - **Reps:** 3, rest 15s between reps
-- **Bot name:** `cm-25-09`
+- **ID:** `cm-25-09`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -354,7 +354,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Facing away from the wall, wrists above shoulders.
 - **Do:** At the beep, turn, draw, stop the dot on each of the three targets, reload, then on each of the three again.
 - **Reps:** 5, rest 10s between reps
-- **Bot name:** `el-prez`
+- **ID:** `el-prez`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -366,7 +366,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Holstered, hands relaxed at sides.
 - **Do:** At the beep, draw and press on T1 strong hand only (first par beep), pass the gun over and get on T4 weak hand only (second par beep).
 - **Reps:** 5, rest 8s between reps
-- **Bot name:** `strong-weak-string`
+- **ID:** `strong-weak-string`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -378,7 +378,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Holstered, hands relaxed at sides.
 - **Do:** At the beep, draw, press on T1 and stop on T2, reload while your eyes go to T3, then T3 and T4.
 - **Reps:** 6, rest 8s between reps
-- **Bot name:** `reload-array`
+- **ID:** `reload-array`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -390,7 +390,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Holstered, hands relaxed at sides.
 - **Do:** At the beep, draw and press once on T2. The dot must be still inside the paster when the hammer falls.
 - **Reps:** 8, rest 5s between reps
-- **Bot name:** `long-shot`
+- **ID:** `long-shot`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -402,7 +402,7 @@ An exercise, not timed. The same for every class.
 - **Start:** Holstered, hands relaxed at sides.
 - **Do:** At the beep, draw to the open half of T3, press, then move to T2 and stop inside the paster.
 - **Reps:** 8, rest 5s between reps
-- **Bot name:** `hardcover-pair`
+- **ID:** `hardcover-pair`
 
 | GM | M | A | B | C | D |
 |---|---|---|---|---|---|
@@ -420,7 +420,7 @@ A short everyday session.
 4. Transitions from ready × 5
 5. Reload × 5
 
-Bot name: `warmup`
+ID: `warmup`
 
 ### 25-09 focus
 
@@ -434,7 +434,7 @@ Builds up to full runs of classifier 25-09.
 6. Reload and weak hand × 8
 7. Classifier 25-09 run × 3
 
-Bot name: `25-09-focus`
+ID: `25-09-focus`
 
 ### Classifier prep
 
@@ -446,7 +446,7 @@ The skills classifiers test most.
 4. Standards: strong to weak × 3
 5. Standards: long shot × 4
 
-Bot name: `classifier-prep`
+ID: `classifier-prep`
 
 ### One-hand work
 
@@ -458,7 +458,7 @@ Strong and weak hand only.
 4. Reload and weak hand × 5
 5. Standards: strong to weak × 4
 
-Bot name: `one-hand`
+ID: `one-hand`
 
 ### Reload session
 
@@ -469,7 +469,7 @@ Nothing but mag changes.
 3. Reload and weak hand × 5
 4. Reload between arrays × 4
 
-Bot name: `reloads`
+ID: `reloads`
 
 ### Steel Challenge night
 
@@ -479,7 +479,7 @@ Draws and strings for steel.
 2. Draw from surrender × 5
 3. Steel Challenge: 5 plates × 5
 
-Bot name: `steel-night`
+ID: `steel-night`
 
 ### Match prep
 
@@ -491,7 +491,7 @@ A bit of everything before match day.
 4. Draw, hard cover × 4
 5. Table start × 3
 
-Bot name: `match-prep`
+ID: `match-prep`
 
 ### Starts and movement
 
@@ -504,4 +504,4 @@ Table starts, turns and moving between positions.
 5. Step into a position × 4
 6. Move between marks × 4
 
-Bot name: `starts-movement`
+ID: `starts-movement`

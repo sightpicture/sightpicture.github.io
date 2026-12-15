@@ -42,7 +42,7 @@ export function parseDrills(md) {
       if (/^routines?$/i.test(s.name)) { doc.routines.push(parseRoutine(it)); continue; }
       const problems = [];
       const d = parseDrill(it, s.name, problems);
-      if (ids.has(d.id)) problems.push({ message: `Bot name \`${d.id}\` is used by another drill too. Each drill needs its own.`, skip: true });
+      if (ids.has(d.id)) problems.push({ message: `ID \`${d.id}\` is used by another drill too. Each drill needs its own.`, skip: true });
       const skip = problems.some(p => p.skip);
       for (const p of problems) doc.problems.push({ title: d.title, message: p.message, skipped: skip });
       if (skip) { skipped.add(d.title.toLowerCase()); continue; }
@@ -96,10 +96,10 @@ function parseDrill(it, category, problems) {
   const reps = (f.reps || '').match(/(\d+)(?:.*?rest\s*([\d.]+)\s*s)?/i);
 
   // Saved pars are kept under the id, so it must not change when the title does.
-  let id = ((f['bot name'] || '').match(/`([^`]+)`/) || [])[1];
+  let id = ((f.id || f['bot name'] || '').match(/`([^`]+)`/) || [])[1];
   if (!id) {
     id = slug(it.title);
-    problems.push({ message: `no Bot name, so its id comes from the title ("${id}"). Renaming it would lose everyone's saved pars. Give it a Bot name line.` });
+    problems.push({ message: `no ID, so its id comes from the title ("${id}"). Renaming it would lose everyone's saved pars. Give it an ID line.` });
   }
 
   // A beep-string exercise ("- **Beeps:** 10 per string, random 0.5–1.5s apart") has no par.
@@ -201,7 +201,7 @@ function parseRoutine(it) {
     const line = raw.trim();
     if (!line) continue;
     const step = line.match(/^\d+\.\s+(.+?)\s*[×x]\s*(\d+)\s*$/);
-    const bot = line.match(/Bot name:\**\s*`([^`]+)`/i);
+    const bot = line.match(/(?:ID|Bot name):\**\s*`([^`]+)`/i);
     if (step) steps.push({ title: step[1].trim(), reps: Number(step[2]) });
     else if (bot) id = bot[1];
     else if (!about) about = line;
@@ -217,7 +217,7 @@ const decimalComma = (() => {
 })();
 const withPoints = (text, comma) => (comma ? text.replace(/(\d),(?=\d)/g, '$1.') : text);
 
-// Same rules as the Discord bot's /par command. Only plain decimals count as numbers.
+// Par parsing rules. Only plain decimals count as numbers.
 export function parsePars(text, comma = decimalComma) {
   const parts = withPoints((text || '').trim().toLowerCase(), comma).replace(/s$/, '')
     .split(/[,\s;/]+/).filter(Boolean);

@@ -2,9 +2,9 @@
 
 **Open it: https://sightpicture.github.io**
 
-The Dry Fire Bot's drills as a web app you can install on a phone or run in any browser.
+Dry fire drills as a web app you can install on a phone or run in any browser.
 Pick your USPSA class, choose a drill or routine, and press Start. The phone plays the
-same beeps as the bot: a random delay, a start beep, then a double beep at each par.
+beeps: a random delay, a start beep, then a double beep at each par.
 
 **[DRILLS.md](DRILLS.md) is the drill list.** The app reads it directly, so to add or change
 a drill, edit that file in the same format and publish again. Nothing else needs changing.
@@ -15,7 +15,7 @@ a drill, edit that file in the same format and publish again. Nothing else needs
 |---|---|
 | `DRILLS.md` | Every drill, par and routine |
 | `index.html`, `style.css` | The page |
-| `js/drills.js` | Reads DRILLS.md; par and delay rules from the bot's `/par` |
+| `js/drills.js` | Reads DRILLS.md; par and delay rules |
 | `js/timer.js` | Beep timing, scheduled on the audio clock so pars are exact |
 | `js/app.js` | Screens, saved pars and settings |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Install to home screen and offline use |
