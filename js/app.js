@@ -224,7 +224,7 @@ function renderClasses() {
   box.setAttribute('aria-disabled', String(classLocked));
   box.title = classLocked ? 'This exercise is the same for every class' : '';
   box.innerHTML = CLASSES.map(c =>
-    `<button type="button" role="radio" aria-checked="${c === state.cls}" data-cls="${c}" ${classLocked ? 'disabled' : ''}>${c}</button>`).join('');
+    `<button type="button" role="radio" aria-checked="${c === cls()}" data-cls="${c}" ${classLocked ? 'disabled' : ''}>${c}</button>`).join('');
   box.onclick = e => {
     const b = e.target.closest('[data-cls]');
     if (!b || classLocked) return;
@@ -337,7 +337,7 @@ function renderDrill(id) {
     ${d.exercise ? '' : `<p class="actions">${d.custom
       ? `<a class="small-btn" href="#/drill-edit/${encodeURIComponent(d.id)}">Edit drill</a>`
       : `<a class="small-btn" href="#/drill-edit/new/${encodeURIComponent(d.id)}">Copy to ${MY_DRILLS}</a>`}</p>`}
-    <div class="cta${voice.supported ? ' with-voice' : ''}">${voiceBtn()}<button type="button" class="go" data-start>Start drill</button></div>`);
+    ${voiceRow()}<div class="cta"><button type="button" class="go" data-start>Start drill</button></div>`);
   $('#view').onclick = e => {
     const lv = e.target.closest('[data-level]');
     if (lv) { setLevel(d, lv.dataset.level); return renderDrill(id); }
@@ -403,7 +403,7 @@ function renderRoutine(id) {
     <p class="actions">${r.custom
       ? `<a class="small-btn" href="#/routine-edit/${encodeURIComponent(r.id)}">Edit routine</a>`
       : `<a class="small-btn" href="#/routine-edit/new/${encodeURIComponent(r.id)}">Copy to My routines</a>`}</p>
-    <div class="cta${voice.supported ? ' with-voice' : ''}">${voiceBtn()}<button type="button" class="go" data-start>Start routine</button></div>`);
+    ${voiceRow()}<div class="cta"><button type="button" class="go" data-start>Start routine</button></div>`);
   $('#view').onclick = e => {
     if (!e.target.closest('[data-start]')) return;
     const steps = r.steps.filter(s => s.drill).map(s => drillStep(s.drill, s.reps));
@@ -706,7 +706,7 @@ function renderInstructions() {
       <ul class="prose">
         <li><strong>Install it:</strong> Android Chrome menu, then Add to Home screen. iPhone Safari Share, then Add to Home Screen. It then works with no signal.</li>
         <li><strong>No sound on iPhone?</strong> Turn the ring switch off silent, and turn the volume up.</li>
-        <li><strong>Settings</strong> (button at the top right): start delay, beep sound, volume, and voice callouts on or off. The <strong>Voice Callouts</strong> switch next to <strong>Start</strong>, and on the run screen, turns callouts on or off in one tap.</li>
+        <li><strong>Settings</strong> (button at the top right): start delay, beep sound, volume, and voice callouts on or off. The <strong>Voice Callouts</strong> switch at the bottom of a drill or routine page, and on the run screen, turns callouts on or off in one tap.</li>
         <li><strong>Beep sounds:</strong> pick one in Settings; tapping a sound plays it. Every drill and the Timer use it.
           <ul>
             <li><strong>Classic</strong>, 1000 Hz, the same as the Discord bot. The default.</li>
@@ -759,6 +759,7 @@ function voiceBtn() {
     <span class="vs-state">${on ? 'On' : 'Off'}</span>
     <span class="vs-track" aria-hidden="true"><span class="vs-thumb"></span></span></button>`;
 }
+const voiceRow = () => (voice.supported ? `<div class="voice-row">${voiceBtn()}</div>` : '');
 function toggleVoice() {
   const on = !state.settings.voice;
   state.settings = { ...state.settings, voice: on };
@@ -769,8 +770,6 @@ function toggleVoice() {
     b.setAttribute('aria-checked', String(on));
     b.querySelector('.vs-state').textContent = on ? 'On' : 'Off';
   });
-  const box = document.querySelector('#settings-form [name=voice]');
-  if (box) box.checked = on;
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-voice]')) toggleVoice(); });
 
@@ -827,7 +826,7 @@ function openRun(plan) {
       const b = e.target.closest('[data-act]');
       if (b && handlers[b.dataset.act]) handlers[b.dataset.act]();
     };
-    el.querySelector('[data-focus]')?.focus();
+    el.querySelector('[data-focus]')?.focus({ preventScroll: true });
   }
 
   // Routines pause between drills so you can set up for the next one.
@@ -928,13 +927,14 @@ function openRun(plan) {
     run.phase = null;
     run.shown = '';
     screen(`
-      <div class="run-top"><span>${esc(s.title)}</span><span class="rep">Get set</span></div>
+      <div class="run-top"><span>${esc(s.title)}</span></div>
       <div class="stage">
         <div class="paster" data-phase="lead">
           <span class="big">Ready</span>
         </div>
         <p class="cap">Hold still for the beep</p>
       </div>
+      <p class="rep">Get set</p>
       ${s.beeps
         ? `<p class="run-par">No par. Press on every beep.</p>
       <div class="run-actions">
@@ -1039,8 +1039,11 @@ function openSettings() {
         <small>Tap a sound to hear it.</small>
       </fieldset>
       <label>Volume<input name="volume" type="range" min="0.1" max="1" step="0.05" value="${s.volume}"></label>
-      <label class="radio"><input type="checkbox" name="voice" ${s.voice ? 'checked' : ''} ${voice.supported ? '' : 'disabled'}>
-        Voice callouts: rep number and "Standby" before each rep</label>
+      <div><button type="button" class="voice-switch" role="switch" data-voice-setting aria-checked="${!!s.voice && voice.supported}" ${voice.supported ? '' : 'disabled'}>
+        <span class="vs-label">Voice Callouts</span>
+        <span class="vs-state">${s.voice && voice.supported ? 'On' : 'Off'}</span>
+        <span class="vs-track" aria-hidden="true"><span class="vs-thumb"></span></span></button>
+        <small>Says the rep number and "Standby" before each rep.</small></div>
       ${voice.supported ? '' : '<p class="hint">This browser can\'t speak, so voice callouts are off.</p>'}
       <button type="button" class="ghost" data-test>Play test beep</button>
       <p class="hint">No sound on iPhone? Turn the ring switch off silent.</p>
@@ -1053,10 +1056,11 @@ function openSettings() {
     </form>`;
   const form = $('#settings-form');
   const err = $('.error', form);
+  const voiceSw = $('[data-voice-setting]', form);
   const read = () => {
     const f = new FormData(form);
     return { delay: String(f.get('delay')).trim() || '2-4', pitch: f.get('pitch'), volume: Number(f.get('volume')),
-      voice: f.get('voice') === 'on' };
+      voice: voice.supported ? voiceSw.getAttribute('aria-checked') === 'true' : !!s.voice };
   };
   const fail = text => { err.textContent = text; err.hidden = false; };
   // Picking a sound plays it, so you can compare them.
@@ -1067,6 +1071,13 @@ function openSettings() {
   };
   form.onclick = e => {
     if (e.target.closest('[data-cancel]')) { dlg.close(); return; }
+    // Like the rest of Settings, the switch here only takes effect on Save.
+    if (e.target.closest('[data-voice-setting]')) {
+      const on = voiceSw.getAttribute('aria-checked') !== 'true';
+      voiceSw.setAttribute('aria-checked', String(on));
+      $('.vs-state', voiceSw).textContent = on ? 'On' : 'Off';
+      return;
+    }
     if (e.target.closest('[data-test]')) {
       const r = read();
       const talkToo = r.voice && voice.supported;
