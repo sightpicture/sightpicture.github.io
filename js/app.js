@@ -675,7 +675,7 @@ function renderInstructions() {
       <ol class="prose">
         <li>Tap your USPSA class at the top. Every par is set for that class. Not classified yet? Start at C or D.</li>
         <li>Open a drill. The little wall shows which targets it uses, and the panel says where to start and what to do.</li>
-        <li>Prop the phone where you can see it from 10 feet and press <strong>Start drill</strong>. The screen stays on while it runs.</li>
+        <li>Set the phone down nearby and press <strong>Start drill</strong>. The screen stays on while it runs.</li>
         <li>Each rep: you hear the rep number and "Standby" (if voice callouts are on). After a random 2 to 4 seconds comes the <strong>start beep</strong>: go. The <strong>double beep</strong> is your par. Finish before it.</li>
         <li>Between reps the screen counts down your rest. <strong>Stop</strong> ends the drill any time.</li>
         <li>A routine runs several drills in a row and pauses between them so you can set up for the next one. Press <strong>Start</strong> when ready, or <strong>Skip</strong>.</li>
