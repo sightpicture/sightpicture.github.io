@@ -3,7 +3,7 @@
 // and passes in `app`: saved data, settings and helpers it shares with the drills.
 import { STAGES } from './stages.js';
 import {
-  visibleFrom, keepInside, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roomNeeded, wallBoxes, BARREL_R,
+  visibleFrom, keepInside, reach, lookDown, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roomNeeded, wallBoxes, BARREL_R,
 } from './rules.js';
 import { unlock, runDrill, now, voice } from '../timer.js';
 
@@ -11,6 +11,8 @@ const MAX_RUNS = 50;        // kept for each stage
 const AFTER_PAR = 2;        // seconds a run keeps recording past the par
 const WALK_SECONDS = 300;
 const WALK_SPEED = 9;       // stage feet a second with the arrow keys
+const LOOK_MS = 250;        // how quickly the view tilts
+const LOOK_SPEED = 0.35;    // radians a second with R and F
 const HOME_FEET = 2;        // stage feet from the start that counts as on your start spot
 
 const SETUP = {
@@ -185,6 +187,7 @@ async function openStage(stage) {
   let scene = null, tracker = null, raf = 0, last = performance.now(), busy = false;
   let run = null, lastRun = null, peek = null, walkEnds = cfg.limit ? performance.now() + WALK_SECONDS * 1000 : 0;
   let feet = { ...stage.start }, moved = { x: 0, z: 0 }, drag = -1;
+  let down = 0, tilt = 0; // looking down: where the view is now, and what R and F added
   const keys = new Set();
   const say = text => { const m = q('.st-msg'); if (m.textContent !== text) m.textContent = text; };
   const talk = text => (app.talk() ? voice.say(text) : Promise.resolve());
@@ -227,13 +230,16 @@ async function openStage(stage) {
   function screenNow() {
     const full = document.fullscreenElement ? Math.hypot(innerWidth, innerHeight) : Math.max(Math.hypot(screen.width, screen.height), Math.hypot(innerWidth, innerHeight));
     const you = tracker?.ready ? tracker.at : { side: 0, forward: 0 };
-    return { width: cfg.size / 12 * innerWidth / full, distance: Math.max(1.5, cfg.distance - you.forward), side: you.side };
+    // With the keys, the picture still opens up as you move forward, the way it does on camera.
+    const forward = tracker?.ready ? you.forward : (feet.z - stage.start.z) / cfg.gain;
+    return { width: cfg.size / 12 * innerWidth / full, distance: Math.max(1.5, cfg.distance - forward), side: you.side };
   }
 
   function frame(t) {
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.1, (t - last) / 1000);
     last = t;
+    tracker?.step(dt);
     locate(dt);
     if (run?.start != null) {
       const s = now() - run.start;
@@ -248,7 +254,12 @@ async function openStage(stage) {
       if (tracker.lost) say('The camera can\'t see your shoulders and hips.');
       else if (q('.st-msg').textContent.startsWith('The camera can\'t see')) say('');
     }
-    if (sheet.hidden) scene.draw(feet, screenNow(), t / 1000);
+    if (!sheet.hidden) return;
+    const size = screenNow();
+    tilt = Math.max(-0.4, Math.min(0.6, tilt + (keys.has('f') - keys.has('r')) * LOOK_SPEED * dt));
+    const want = Math.max(-0.15, Math.min(0.8, lookDown(stage, feet, reach(size, innerWidth / innerHeight)) + tilt));
+    down += (want - down) * (1 - Math.exp(-dt * 1000 / LOOK_MS));
+    scene.draw(feet, size, t / 1000, down);
   }
 
   // ----- buttons along the bottom -----
@@ -260,6 +271,7 @@ async function openStage(stage) {
         <button type="button" class="st-btn" data-act="here">Add position here</button>
         <button type="button" class="st-btn" data-act="camera">${tracker?.on ? 'Turn off camera' : 'Turn on camera'}</button>
         <button type="button" class="st-btn" data-act="home">${tracker?.on ? 'Set my start spot' : 'Back to the start'}</button>
+        ${tracker?.log.length ? '<button type="button" class="st-btn" data-act="log">Save tracking log</button>' : ''}
         <button type="button" class="st-btn" data-act="close">Close</button>`;
     for (const b of bar.children) b.disabled = busy && b.dataset.act !== 'close';
   }
@@ -283,6 +295,13 @@ async function openStage(stage) {
     },
     camera: () => toggleCamera(),
     home: () => goHome(),
+    log: () => {
+      const url = URL.createObjectURL(new Blob([tracker.logFile({ stage: stage.id, gain: cfg.gain, screen: cfg.size })], { type: 'application/json' }));
+      const a = Object.assign(document.createElement('a'), { href: url, download: 'tracking-log.json' });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      say('Saved tracking-log.json to your downloads. It has position numbers only, no video.');
+    },
     look: () => {
       peek = { at: { x: plan[chosen].x, z: plan[chosen].z }, ...(tracker?.ready ? tracker.at : { side: 0, forward: 0 }) };
       if (!tracker?.ready) { moved = { x: peek.at.x - stage.start.x, z: peek.at.z - stage.start.z }; peek = null; }
@@ -335,6 +354,7 @@ async function openStage(stage) {
   });
   async function goHome() {
     peek = null;
+    tilt = 0;
     moved = { x: 0, z: 0 };
     if (!tracker?.on) return say('Back at the start.');
     busy = true;
@@ -457,6 +477,7 @@ async function openStage(stage) {
     if (app.talk()) voice.prime(); // inside the tap, before any await
     mode = 'run';
     walkEnds = 0;
+    tilt = 0;
     peek = null;
     moved = { x: 0, z: 0 };
     showSheet(null);
@@ -550,7 +571,7 @@ async function openStage(stage) {
       e.preventDefault();
       if (e.repeat) return;
       if (run) stopRun(); else if (!sheet.querySelector('[data-plan]')) startRun();
-    } else if (/^Arrow/.test(k) || 'wasd'.includes(k)) {
+    } else if (/^Arrow/.test(k) || 'wasdrf'.includes(k)) {
       if (!sheet.hidden) return;
       e.preventDefault();
       keys.add(k);

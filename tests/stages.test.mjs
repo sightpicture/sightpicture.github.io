@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { STAGES } from '../js/stages/stages.js';
 import {
-  canSee, visibleFrom, keepInside, facing, roundCount, uncovered, arrivals, cleanPlan, planFeet, stagePar, stageRounds, roomNeeded,
+  canSee, visibleFrom, keepInside, facing, roundCount, uncovered, arrivals, cleanPlan, planFeet, stagePar, stageRounds, roomNeeded, reach, lookDown, targetY, EYE,
 } from '../js/stages/rules.js';
 
 const range = {
@@ -88,7 +88,31 @@ const offCenter = (s, p, t) => {
   const a = Math.atan2(t.x - p.x, t.z - p.z) - facing(s, p);
   return Math.abs(a * 180 / Math.PI);
 };
+// Is the whole A-zone on screen, top to bottom, once the view has tilted?
+const fits = (s, p, t, view) => {
+  const ahead = Math.hypot(t.x - p.x, t.z - p.z), tilt = lookDown(s, p, view);
+  const half = t.type === 'steel' ? 0.42 : 0.5;
+  const slope = y => Math.tan(Math.atan((y - EYE) / ahead) + tilt);
+  return slope(targetY(t) + half) <= view.up && slope(targetY(t) - half) >= -view.down;
+};
+// 65 inches, starting 10 feet back, and getting closer to it as you move up at 4 stage feet a foot.
+const tvFrom = (s, p) => reach({ width: 4.72, distance: 10 - (p.z - s.start.z) / 4 }, 16 / 9);
+
+test('the view tilts down for low steel up close and stays level otherwise', () => {
+  const s = STAGES.find(x => x.id === 'barrel-row');
+  assert.equal(lookDown(s, s.start, tvFrom(s, s.start)), 0);
+  assert.ok(lookDown(s, at(0, 14), tvFrom(s, s.start)) > 0.05);
+});
 for (const s of STAGES) {
+  test(`${s.title}: every target fits on screen top to bottom`, () => {
+    for (const t of s.targets) {
+      const good = spots(s).filter(p => canSee(s, p, t) && offCenter(s, p, t) < 12);
+      const n = good.filter(p => fits(s, p, t, tvFrom(s, p))).length;
+      assert.ok(n >= 12 && n >= good.length * 0.75, `${t.id} fits from ${n} of ${good.length} spots`);
+      // Low steel is why the view tilts, so it must fit from everywhere you can shoot it.
+      if (t.type === 'steel') assert.equal(n, good.length, `${t.id} fits from ${n} of ${good.length} spots`);
+    }
+  });
   test(`${s.title}: every target can be shot, on screen, from a comfortable spot`, () => {
     for (const t of s.targets) {
       const n = spots(s).filter(p => canSee(s, p, t) && offCenter(s, p, t) < 12).length;

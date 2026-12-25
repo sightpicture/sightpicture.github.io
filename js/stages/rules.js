@@ -82,6 +82,29 @@ export function keepInside(stage, p) {
 // Which way you face, in radians: toward the middle of the stage's targets.
 export const facing = (stage, p) => Math.atan2(-p.x, stage.focus - p.z);
 
+// The screen as angles, for someone `screen.distance` feet back from the middle of it: how far
+// it reaches up, down and to each side, as tangents. Screens hang lower than your eyes, so it
+// shows more ground than sky.
+export const BELOW_EYES = 0.25; // of the screen's height
+export function reach(screen, aspect) {
+  const h = screen.width / aspect;
+  return { up: (0.5 - BELOW_EYES) * h / screen.distance, down: (0.5 + BELOW_EYES) * h / screen.distance, side: screen.width / 2 / screen.distance };
+}
+
+// How far to look down, in radians, so the lowest target you can shoot from here is on screen.
+// It's 0 until something is too low to fit, like steel close behind a barrel.
+const LOW_ROOM = 0.6; // feet to show below the middle of a target
+export function lookDown(stage, p, view) {
+  let most = 0;
+  for (const t of stage.targets) {
+    const ahead = Math.hypot(t.x - p.x, t.z - p.z);
+    const side = Math.atan2(t.x - p.x, t.z - p.z) - facing(stage, p);
+    if (Math.abs(side) > Math.atan(view.side) || !canSee(stage, p, t)) continue;
+    most = Math.max(most, Math.atan((EYE - targetY(t) + LOW_ROOM) / (ahead * Math.cos(side))) - Math.atan(view.down));
+  }
+  return most;
+}
+
 // ---------- plans: [{x, z, targets: [id], reload}] ----------
 
 export const uncovered = (stage, plan) => stage.targets.map(t => t.id).filter(id => !plan.some(p => p.targets.includes(id)));
