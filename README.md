@@ -9,6 +9,13 @@ beeps: a random delay, a start beep, then a double beep at each par.
 **[DRILLS.md](DRILLS.md) is the drill list.** The app reads it directly, so to add or change
 a drill, edit that file in the same format and publish again. Nothing else needs changing.
 
+## Stages
+
+The Stages tab turns a laptop plugged into a TV or monitor into a USPSA stage. You walk it with
+the laptop's camera following you, plan your positions, targets and reloads on a map, then shoot
+your plan against a par. To add or change a stage, edit `js/stages/stages.js` and run `node --test`,
+which checks that every target can be seen from somewhere you can stand.
+
 ## What's here
 
 | File | What it does |
@@ -18,6 +25,10 @@ a drill, edit that file in the same format and publish again. Nothing else needs
 | `js/drills.js` | Reads DRILLS.md; par and delay rules |
 | `js/timer.js` | Beep timing, scheduled on the audio clock so pars are exact |
 | `js/app.js` | Screens, saved pars and settings |
+| `js/stages/` | The Stages tab. `stages.js` holds the stages, `rules.js` line of sight, reloads and plan checks, `scene.js` the 3D view, `track.js` the camera, `ui.js` the screens |
+| `stages.css` | Styles for the Stages tab |
+| `vendor/` | Libraries for the Stages tab, downloaded only when used |
+| `tests/` | Checks for the stage rules and layouts: `node --test` |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Install to home screen and offline use |
 | `tools/serve.ps1` | Local test server: `powershell -File tools\serve.ps1`, then open http://localhost:8765 |
 | `tools/make-icons.ps1` | Redraws the icons |
@@ -28,7 +39,7 @@ The app lives in the `sightpicture` organization's repository `sightpicture.gith
 GitHub Pages serves the `main` branch at https://sightpicture.github.io. Push to `main` and
 the site updates within a minute.
 
-Whenever you change any app file (`index.html`, `style.css`, anything in `js/`, `icons/` or
+Whenever you change any app file (`index.html`, `style.css`, `stages.css`, anything in `js/`, `icons/` or
 `assets/`, the manifest, or `sw.js` itself), also bump `VERSION` in `sw.js`. Without a bump,
 phones that already have the app keep the old files. After a bump they show "Update available"
 the next time the app is opened. `DRILLS.md` is the one exception: drill edits show up on their

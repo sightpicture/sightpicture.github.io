@@ -1,0 +1,71 @@
+/* The Stages tab. Colors and buttons come from style.css. */
+.panel-note { margin: 0 0 16px; padding: 14px 16px; background: var(--wall); color: var(--wall-ink); border-radius: 4px; }
+label.check, .form label.check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; cursor: pointer; }
+label.check input { width: 22px; height: 22px; flex: none; accent-color: var(--amber); }
+.go:disabled { background: var(--slate-2); color: var(--muted); box-shadow: none; cursor: default; }
+
+/* ---------- map ---------- */
+.stage-map { display: block; background: var(--tape); border-radius: 6px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.stage-map.small { width: 100%; max-height: 420px; touch-action: auto; }
+.stage-map text { font: 700 1.05px var(--body); text-anchor: middle; dominant-baseline: central; fill: var(--ink); pointer-events: none; }
+.stage-map polyline { fill: none; pointer-events: none; }
+.m-area { fill: var(--slate-2); stroke: var(--red); stroke-width: .22; }
+[data-plan] .m-area { cursor: crosshair; }
+.m-wall { fill: var(--wall); }
+.m-barrel { fill: #5b94cc; }
+.m-start { fill: var(--ink); pointer-events: none; }
+.m-target circle { fill: var(--slate); stroke: var(--red-text); stroke-width: .16; }
+.m-target.on circle { fill: var(--paster); stroke: var(--paster); }
+.stage-map .m-target.on text, .stage-map .m-pos text { fill: var(--tape); }
+[data-plan] .m-target { cursor: pointer; }
+.m-pos circle { fill: var(--amber); }
+.m-pos.on circle { stroke: #fff; stroke-width: .28; }
+[data-plan] .m-pos { cursor: grab; }
+.m-plan { stroke: var(--amber); stroke-width: .22; stroke-dasharray: .7 .45; }
+.m-path { stroke: #7CC4FF; stroke-width: .32; stroke-linejoin: round; }
+.m-sight { stroke: var(--edge); stroke-width: .07; }
+.m-sight.on { stroke: var(--amber); stroke-width: .15; }
+
+/* ---------- full-screen stage ---------- */
+#stage { position: fixed; inset: 0; z-index: 20; background: var(--slate); overflow: hidden; }
+#stage [hidden] { display: none; }
+#stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.st-msg, .st-clock { position: absolute; top: 14px; margin: 0; background: rgba(30, 31, 34, .88); border-radius: 6px; }
+.st-msg { left: 16px; max-width: min(60vw, 720px); padding: 10px 16px; font-size: 1.15rem; }
+.st-msg:empty { display: none; }
+.st-clock { right: 16px; padding: 8px 18px; font: 700 2.8rem/1.1 var(--display); font-variant-numeric: tabular-nums; }
+.st-count { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; font: 700 30vh/1 var(--display); text-shadow: 0 4px 30px #000; }
+#stage video { position: absolute; right: 16px; bottom: 84px; width: 200px; border: 1px solid var(--edge); border-radius: 6px; transform: scaleX(-1); }
+.st-bar { position: absolute; left: 16px; right: 16px; bottom: 14px; display: flex; flex-wrap: wrap; gap: 10px; }
+.st-btn {
+  min-height: 48px; padding: 0 18px; cursor: pointer; border-radius: 6px;
+  font: 700 1.1rem/1 var(--display); background: var(--slate-2); color: var(--ink); border: 2px solid var(--edge);
+}
+.st-btn.main { background: var(--amber); color: var(--tape); border-color: var(--amber); }
+.st-btn.stop { width: auto; background: var(--red); color: #fff; border-color: var(--red); }
+.st-btn:disabled { opacity: .5; cursor: default; }
+.st-sheet { position: absolute; inset: 0; padding: 20px; background: var(--slate); display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 24px; }
+.st-sheet .stage-map { width: 100%; height: calc(100dvh - 40px); }
+.st-side { overflow: auto; height: calc(100dvh - 40px); padding: 0 8px 8px 4px; }
+.st-list { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
+.st-list li { padding: 10px 12px; border: 2px solid var(--line); border-radius: 6px; }
+.st-list li.on { border-color: var(--amber); }
+.st-list .hint { margin: 2px 0 0; }
+.st-pick { display: block; width: 100%; min-height: 32px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.st-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.st-chips button { min-width: 52px; min-height: 44px; cursor: pointer; background: transparent; border: 2px solid var(--edge); border-radius: 4px; font-weight: 700; }
+.st-chips button[aria-pressed="true"] { background: var(--paster); color: var(--tape); border-color: var(--paster); }
+.st-chips sup { margin-left: 3px; }
+.st-warn { color: var(--red-text); }
+.st-reload { color: var(--amber); }
+.st-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.st-key { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); }
+.st-key span { width: 26px; border-top: 4px solid #7CC4FF; }
+.st-key .k-plan { border-top: 3px dashed var(--amber); margin-left: 10px; }
+@media (max-width: 760px) {
+  .st-sheet { grid-template-columns: minmax(0, 1fr); overflow: auto; }
+  .st-sheet .stage-map { height: 55dvh; }
+  .st-side { height: auto; overflow: visible; }
+}
+/* Five tabs on the narrowest phones. */
+@media (max-width: 350px) { .tabs a { padding: 0 3px; font-size: .92rem; } }
