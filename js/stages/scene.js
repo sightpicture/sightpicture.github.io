@@ -11,17 +11,56 @@ export function createScene(canvas) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   const camera = new T.PerspectiveCamera();
-  let scene = null, stage = null, swingers = [], marks = null;
+  let scene = null, stage = null, swingers = [], marks = null, walls = null;
 
-  function clear() {
-    scene?.traverse(o => {
-      o.geometry?.dispose();
-      if (o.material) { o.material.map?.dispose(); o.material.dispose(); }
-    });
+  const free = from => from?.traverse(o => {
+    o.geometry?.dispose();
+    if (o.material) { o.material.map?.dispose(); o.material.dispose(); }
+  });
+  const mat = color => new T.MeshStandardMaterial({ color, roughness: 0.95 });
+  const add = (geometry, material, x, y, z, parent = scene) => {
+    const o = new T.Mesh(geometry, typeof material === 'string' ? mat(material) : material);
+    o.position.set(x, y, -z);
+    o.castShadow = o.receiveShadow = true;
+    parent.add(o);
+    return o;
+  };
+
+  // Walls are solid panels or orange snow fence, in the same wooden frames. Only the look
+  // changes: you can't shoot through either one.
+  function showWalls(mesh) {
+    if (walls) { free(walls); scene.remove(walls); }
+    walls = new T.Group();
+    scene.add(walls);
+    const fence = mesh && stage.walls?.length ? snowFence() : null;
+    for (const w of stage.walls || []) {
+      const g = new T.Group();
+      g.position.set(w.x, 0, -w.z);
+      g.rotation.y = (w.turn || 0) * Math.PI / 180;
+      walls.add(g);
+      for (const b of wallBoxes(w)) {
+        const wide = b.x1 - b.x0, high = b.y1 - b.y0, x = (b.x0 + b.x1) / 2 - w.x, y = (b.y0 + b.y1) / 2;
+        if (!fence) { add(new T.BoxGeometry(wide, high, b.z1 - b.z0), '#d8d2c2', x, y, 0, g); continue; }
+        const sheet = new T.PlaneGeometry(wide, high), uv = sheet.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, (b.x0 + uv.getX(i) * wide) / FENCE, (b.y0 + uv.getY(i) * high) / FENCE);
+        add(sheet, fence, x, y, 0, g).castShadow = false;
+      }
+      const h = w.h ?? WALL_HEIGHT, d = (w.d ?? WALL_DEPTH) + 0.1, wood = '#8a5f35';
+      for (const e of [-1, 1]) add(new T.BoxGeometry(0.25, h, d), wood, e * (w.w / 2 - 0.125), h / 2, 0, g);
+      if (fence) for (const y of [0.125, h - 0.125]) add(new T.BoxGeometry(w.w - 0.5, 0.25, d), wood, 0, y, 0, g);
+      if (w.port) {
+        const p = w.port, x = p.x - w.x;
+        for (const e of [-1, 1]) {
+          add(new T.BoxGeometry(p.w + 0.2, 0.12, d), wood, x, p.y + e * (p.h / 2 + 0.06), 0, g);
+          add(new T.BoxGeometry(0.12, p.h, d), wood, x + e * (p.w / 2 + 0.06), p.y, 0, g);
+        }
+      }
+    }
   }
 
-  function load(next) {
-    clear();
+  function load(next, mesh = false) {
+    free(scene);
+    walls = null;
     stage = next;
     swingers = [];
     scene = new T.Scene();
@@ -37,41 +76,26 @@ export function createScene(canvas) {
     Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, far: 130 });
     scene.add(sun, sun.target);
 
-    const mat = color => new T.MeshStandardMaterial({ color, roughness: 0.95 });
-    const add = (geometry, material, x, y, z, parent = scene) => {
-      const o = new T.Mesh(geometry, typeof material === 'string' ? mat(material) : material);
-      o.position.set(x, y, -z);
-      o.castShadow = o.receiveShadow = true;
-      parent.add(o);
-      return o;
-    };
-
     // Ground and berms, set back behind the farthest target.
     const back = Math.max(...stage.targets.map(t => t.z)) + 9;
     add(new T.PlaneGeometry(160, 160), '#a89470', 0, 0, 30).rotation.x = -Math.PI / 2;
     add(new T.BoxGeometry(120, 16, 4), '#8b7750', 0, 8, back + 2);
     for (const side of [-1, 1]) add(new T.BoxGeometry(4, 12, back + 14), '#8b7750', side * 26, 6, back / 2 - 5);
 
-    // Fault lines around the shooting area.
-    const a = stage.area, midX = (a.x0 + a.x1) / 2, midZ = (a.z0 + a.z1) / 2;
+    // Fault lines. The area is where your eyes can go, so its lines sit half a foot outside it.
+    // Boxes have a line all the way around and are drawn at their own size.
     const line = (x, z, w, d) => add(new T.BoxGeometry(w, 0.08, d), '#c22f2a', x, 0.05, z);
-    line(midX, a.z1 + 0.5, a.x1 - a.x0 + 1.15, 0.15);
-    for (const x of [a.x0 - 0.5, a.x1 + 0.5]) line(x, midZ + 0.25, 0.15, a.z1 - a.z0 + 0.5);
+    const around = (a, back) => {
+      const midX = (a.x0 + a.x1) / 2, midZ = (a.z0 + a.z1) / 2;
+      line(midX, a.z1, a.x1 - a.x0 + 0.15, 0.15);
+      if (back) line(midX, a.z0, a.x1 - a.x0 + 0.15, 0.15);
+      for (const x of [a.x0, a.x1]) line(x, midZ, 0.15, a.z1 - a.z0);
+    };
+    const a = stage.area;
+    if (stage.boxes?.length) for (const b of stage.boxes) around(b, true);
+    else around({ x0: a.x0 - 0.5, x1: a.x1 + 0.5, z0: a.z0, z1: a.z1 + 0.5 }, false);
+    showWalls(mesh);
 
-    for (const w of stage.walls || []) {
-      for (const b of wallBoxes(w)) {
-        add(new T.BoxGeometry(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0), '#d8d2c2', (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2);
-      }
-      const h = w.h ?? WALL_HEIGHT, d = (w.d ?? WALL_DEPTH) + 0.1;
-      for (const e of [-1, 1]) add(new T.BoxGeometry(0.25, h, d), '#8a5f35', w.x + e * (w.w / 2 - 0.125), h / 2, w.z);
-      if (w.port) {
-        const p = w.port;
-        for (const e of [-1, 1]) {
-          add(new T.BoxGeometry(p.w + 0.2, 0.12, d), '#8a5f35', p.x, p.y + e * (p.h / 2 + 0.06), w.z);
-          add(new T.BoxGeometry(0.12, p.h, d), '#8a5f35', p.x + e * (p.w / 2 + 0.06), p.y, w.z);
-        }
-      }
-    }
     for (const [x, z] of stage.barrels || []) add(new T.CylinderGeometry(BARREL_R, BARREL_R, BARREL_H, 28), '#2f5f8f', x, BARREL_H / 2, z);
 
     // Paper targets of the same kind share one picture.
@@ -150,9 +174,34 @@ export function createScene(canvas) {
   }
 
   return {
-    load, showMarks, draw, camera,
-    dispose() { clear(); renderer.dispose(); renderer.forceContextLoss(); },
+    load, showMarks, showWalls, draw, camera,
+    dispose() { free(scene); renderer.dispose(); renderer.forceContextLoss(); },
   };
+}
+
+// Orange plastic snow fence, the kind most clubs staple to their wall frames. One tile of it
+// covers FENCE feet.
+const FENCE = 0.5;
+function snowFence() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f26a1b';
+  g.fillRect(0, 0, 128, 128);
+  // Two rows of rounded openings, each row shifted half a step.
+  g.globalCompositeOperation = 'destination-out';
+  for (const [row, shift] of [[0, 0], [1, 32]]) {
+    for (let x = -64 + shift; x < 160; x += 64) {
+      g.beginPath();
+      g.roundRect(x + 4, row * 64 + 5, 56, 54, 16);
+      g.fill();
+    }
+  }
+  const map = new T.CanvasTexture(c);
+  map.colorSpace = T.SRGBColorSpace;
+  map.wrapS = map.wrapT = T.RepeatWrapping;
+  map.anisotropy = 16;
+  return new T.MeshStandardMaterial({ map, transparent: true, depthWrite: false, side: T.DoubleSide, roughness: 1 });
 }
 
 // A popper cut from steel plate, to the rulebook's sizes.
@@ -203,7 +252,7 @@ function cardFace(kind, cover) {
     g.fillStyle = next() < 0.5 ? `rgba(70, 40, 15, ${white ? 0.03 : 0.1})` : 'rgba(255, 240, 210, 0.1)';
     g.fillRect(next() * 46 - 23, next() * 76 - 0.5, 0.3 + next() * 1.6, 0.12);
   }
-  if (cover) { trace(COVERS[cover].shape); g.fillStyle = '#17181a'; g.fill(); }
+  if (cover) for (const shape of COVERS[cover].shapes) { trace(shape); g.fillStyle = '#17181a'; g.fill(); }
   g.restore();
 
   // Perforated scoring lines.

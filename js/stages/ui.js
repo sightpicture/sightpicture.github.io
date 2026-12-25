@@ -2,6 +2,7 @@
 // walkthrough, plan, run and review. app.js loads this file the first time it's needed
 // and passes in `app`: saved data, settings and helpers it shares with the drills.
 import { STAGES } from './stages.js';
+import { briefFor } from './brief.js';
 import {
   visibleFrom, keepInside, reach, lookDown, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roomNeeded, wallBoxes, BARREL_R,
 } from './rules.js';
@@ -25,7 +26,9 @@ const SETUP = {
 let app = null;
 export const init = a => { app = a; };
 
-const stageById = id => STAGES.find(s => s.id === id);
+// The list's sections, in order.
+const groups = () => [{ title: '', stages: STAGES }];
+const stageById = id => groups().flatMap(g => g.stages).find(s => s.id === id);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const sec = n => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
@@ -33,7 +36,7 @@ const sec = n => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 const object = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 function setup() {
   const saved = object(app.store.get('stage-setup', {}));
-  const out = { limit: !!saved.limit, marks: saved.marks !== false };
+  const out = { limit: !!saved.limit, marks: saved.marks !== false, mesh: !!saved.mesh };
   for (const [k, f] of Object.entries(SETUP)) out[k] = Number.isFinite(saved[k]) && saved[k] >= f.min && saved[k] <= f.max ? saved[k] : f.start;
   return out;
 }
@@ -70,27 +73,31 @@ export function renderStages() {
     <h2 class="title">Stages</h2>
     <p class="lede">Walk a stage on your TV or monitor, make a plan, then shoot your plan on the beep.</p>
     ${tooSmall()}
-    <ul class="rows">${STAGES.map(s => {
+    ${groups().filter(g => g.stages.length).map(g => `${g.title ? `<h3 class="group-name">${g.title}</h3>` : ''}<ul class="rows">${g.stages.map(s => {
       const best = bestPar(s);
       return `<li><a class="row" href="#/stage/${s.id}">
-        <span class="row-main"><span class="row-title">${s.title}</span><span class="row-sub">${plural(stageRounds(s), 'round')}, ${plural(s.targets.length, 'target')}</span></span>
+        <span class="row-main"><span class="row-title">${app.esc(s.title)}</span><span class="row-sub">${plural(stageRounds(s), 'round')}, ${plural(s.targets.length, 'target')}</span></span>
         <span class="row-count">${best < Infinity ? `Best clean par<br><strong>${sec(best)}s</strong>` : 'Not shot clean yet'}</span></a></li>`;
-    }).join('')}</ul>`);
+    }).join('')}</ul>`).join('')}`);
 }
 
 // ---------- one stage's page ----------
+const briefHtml = stage => `<dl class="brief">${briefFor(stage).map(p => `<div><dt>${p.name}</dt><dd>${app.esc(p.text)}</dd></div>`).join('')}</dl>`;
 export function renderStage(id) {
   const stage = stageById(id);
   if (!stage) return app.notFound('That stage isn\'t in the list.', '#/stages', 'Stages');
   const s = setup(), runs = runsFor(stage), plan = planFor(stage);
   app.view(`
     <a class="back" href="#/stages">‹ Stages</a>
-    <h2 class="title">${stage.title}</h2>
-    <p class="lede">${stage.about}</p>
+    <h2 class="title">${app.esc(stage.title)}</h2>
+    <p class="lede">${app.esc(stage.about)}</p>
     ${tooSmall()}
     <svg class="stage-map small" role="img" aria-label="The stage from above"></svg>
     <p class="map-key"><span class="k-cover"></span> Hard cover <span class="k-noshoot"></span> No-shoot in front</p>
     <p class="hint">${plural(stageRounds(stage), 'round')}, ${plural(stage.targets.length, 'target')}. ${plan.length ? `Your plan: ${plural(plan.length, 'position')}.` : 'No plan yet. You make one on the stage.'}</p>
+    <h3 class="group-name">Stage brief</h3>
+    ${briefHtml(stage)}
+    <h3 class="group-name">Par time</h3>
     <div class="par">
       <button type="button" class="adj" data-par="-0.5" aria-label="Lower par by half a second">−0.5</button>
       <div class="par-read"><div class="par-num" aria-live="polite">${sec(parFor(stage))}</div><div class="par-cap">Par, seconds. A starting point: change it to suit you.</div></div>
@@ -101,6 +108,8 @@ export function renderStage(id) {
       ${Object.entries(SETUP).map(([k, f]) => `<label>${f.label}<input type="number" inputmode="decimal" data-setup="${k}" min="${f.min}" max="${f.max}" step="${f.step}" value="${s[k]}"><small>${f.note}</small></label>`).join('')}
       <label class="check"><input type="checkbox" data-flag="limit" ${s.limit ? 'checked' : ''}> Limit the walkthrough to 5 minutes</label>
       <label class="check"><input type="checkbox" data-flag="marks" ${s.marks ? 'checked' : ''}> Show position numbers on the ground during a run</label>
+      ${stage.walls?.length ? `<label class="check"><input type="checkbox" data-flag="mesh" ${s.mesh ? 'checked' : ''}> See-through orange mesh walls</label>
+      <p class="hint">Mesh lets you see what's behind a wall, like at most matches. It still counts as a wall, so you can't shoot through it.</p>` : ''}
       <p class="hint" data-room></p>
     </div>
     <p class="safety"><strong>Dry fire only.</strong> Unloaded gun, checked twice. No live ammo in the room. Clear the floor where you'll be moving.</p>
@@ -143,11 +152,12 @@ function drawMap(svg, stage, { plan = [], chosen = -1, path = null }) {
   const me = plan[chosen], sees = me ? visibleFrom(stage, me) : [];
   const owner = id => plan.findIndex(p => p.targets.includes(id));
   svg.innerHTML = `
-    <rect class="m-area" x="${a.x0}" y="${-a.z1}" width="${a.x1 - a.x0}" height="${a.z1 - a.z0}"/>
+    <rect class="m-area${stage.boxes?.length ? ' loose' : ''}" x="${a.x0}" y="${-a.z1}" width="${a.x1 - a.x0}" height="${a.z1 - a.z0}"/>
+    ${(stage.boxes || []).map(b => `<rect class="m-box" x="${b.x0}" y="${-b.z1}" width="${b.x1 - b.x0}" height="${b.z1 - b.z0}"/>`).join('')}
     ${(stage.walls || []).map(w => {
       // A port shows as a gap in the wall.
       const parts = w.port ? wallBoxes(w).slice(0, 2) : wallBoxes(w);
-      return parts.map(b => `<rect class="m-wall" x="${b.x0}" y="${-w.z - 0.3}" width="${b.x1 - b.x0}" height="0.6"/>`).join('');
+      return parts.map(b => `<rect class="m-wall" x="${b.x0}" y="${-w.z - 0.3}" width="${b.x1 - b.x0}" height="0.6"${w.turn ? ` transform="rotate(${-w.turn} ${w.x} ${-w.z})"` : ''}/>`).join('');
     }).join('')}
     ${(stage.barrels || []).map(([x, z]) => `<circle class="m-barrel" cx="${x}" cy="${-z}" r="${BARREL_R}"/>`).join('')}
     ${path?.length > 1 ? line(path, 'm-path') : ''}
@@ -270,10 +280,12 @@ async function openStage(stage) {
     bar.innerHTML = mode === 'run'
       ? '<button type="button" class="st-btn stop" data-act="stop">Stop</button>'
       : `<button type="button" class="st-btn main" data-act="run">Start run</button>
+        <button type="button" class="st-btn" data-act="brief">Brief</button>
         <button type="button" class="st-btn" data-act="plan">Plan</button>
         <button type="button" class="st-btn" data-act="here">Add position here</button>
         <button type="button" class="st-btn" data-act="camera">${tracker?.on ? 'Turn off camera' : 'Turn on camera'}</button>
         <button type="button" class="st-btn" data-act="home">${tracker?.on ? 'Set my start spot' : 'Back to the start'}</button>
+        ${stage.walls?.length ? `<button type="button" class="st-btn" data-act="walls">${cfg.mesh ? 'Solid walls' : 'Mesh walls'}</button>` : ''}
         ${tracker?.log.length ? '<button type="button" class="st-btn" data-act="log">Save tracking log</button>' : ''}
         <button type="button" class="st-btn" data-act="close">Close</button>`;
     for (const b of bar.children) b.disabled = busy && b.dataset.act !== 'close';
@@ -289,6 +301,12 @@ async function openStage(stage) {
     stop: () => stopRun(),
     close: () => close(),
     plan: () => showPlan(),
+    brief: () => {
+      showSheet(`<svg class="stage-map" role="img" aria-label="The stage from above"></svg><div class="st-side"><h2 class="title">${app.esc(stage.title)}</h2>${briefHtml(stage)}
+        <div class="st-actions"><button type="button" class="st-btn main" data-act="stage">Back to the stage</button><button type="button" class="st-btn" data-act="plan">Plan</button></div></div>`);
+      drawMap(sheet.querySelector('.stage-map'), stage, { plan });
+    },
+    walls: () => { cfg.mesh = !cfg.mesh; saveSetup({ mesh: cfg.mesh }); scene.showWalls(cfg.mesh); showBar(); },
     stage: () => { showSheet(null); scene.showMarks(plan); say(plan.length ? 'Walk your plan, then start your run.' : ''); },
     here: () => {
       addPosition(feet);
@@ -398,7 +416,7 @@ async function openStage(stage) {
     const counts = roundCount(stage, plan, cfg.mag), missing = uncovered(stage, plan), reloads = counts.filter(c => c.reload).length;
     const sees = plan[chosen] ? visibleFrom(stage, plan[chosen]) : [];
     return `
-      <h2 class="title">Plan ${stage.title}</h2>
+      <h2 class="title">Plan ${app.esc(stage.title)}</h2>
       <p class="hint">${plan.length ? 'Drag a position to move it. Tap its targets in the order you\'ll shoot them.' : 'Click inside the red box to place your first position. Each one picks up the targets you can see from there.'}</p>
       <ol class="st-list">${plan.map((p, i) => `
         <li class="${i === chosen ? 'on' : ''}">
@@ -589,7 +607,7 @@ async function openStage(stage) {
     const { createScene } = await import('./scene.js');
     if (!open) return;
     scene = createScene(q('canvas'));
-    scene.load(stage);
+    scene.load(stage, cfg.mesh);
     scene.showMarks(plan);
   } catch (e) {
     if (!open) return;

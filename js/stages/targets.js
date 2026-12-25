@@ -27,12 +27,16 @@ export const POPPERS = {
 // Hard cover: the black part of a target, which counts as a wall. Each kind is painted along
 // the target's own lines, the way clubs do it.
 export const COVERS = {
-  low: { name: 'Bottom half', shape: rect(-23, 34, 23, 76) },
-  left: { name: 'Left side', shape: rect(-23, -1, 0, 76) },
-  right: { name: 'Right side', shape: rect(0, -1, 23, 76) },
-  slashLeft: { name: 'Slash, lower left', shape: [[-23, 20], [-7.5, 20], [7.5, 48], [23, 76], [-23, 76]] },
-  slashRight: { name: 'Slash, lower right', shape: [[23, 20], [7.5, 20], [-7.5, 48], [-23, 76], [23, 76]] },
-  headOnly: { name: 'Head only', shape: rect(-23, 15, 23, 76) },
+  low: { name: 'Bottom half', shapes: [rect(-23, 34, 23, 76)] },
+  left: { name: 'Left side', shapes: [rect(-23, -1, 0, 76)] },
+  right: { name: 'Right side', shapes: [rect(0, -1, 23, 76)] },
+  slashLeft: { name: 'Slash, lower left', shapes: [[[-23, 20], [-7.5, 20], [7.5, 48], [23, 76], [-23, 76]]] },
+  slashRight: { name: 'Slash, lower right', shapes: [[[23, 20], [7.5, 20], [-7.5, 48], [-23, 76], [23, 76]]] },
+  bottom: { name: 'Below the A-zone', shapes: [rect(-23, 48, 23, 76)] },
+  slopeLeft: { name: 'Shallow slash, lower left', shapes: [[[-23, 20], [-22.5, 20], [15, 75], [15, 76], [-23, 76]]] },
+  slopeRight: { name: 'Shallow slash, lower right', shapes: [[[23, 20], [22.5, 20], [-15, 75], [-15, 76], [23, 76]]] },
+  sides: { name: 'Both sides', shapes: [rect(-23, -1, -7.5, 76), rect(7.5, -1, 23, 76)] },
+  headOnly: { name: 'Head only', shapes: [rect(-23, 15, 23, 76)] },
 };
 
 export function inside(shape, x, y) {
@@ -58,7 +62,7 @@ const BODY_POINTS = grid(CARD.bodyA, 6, 8), HEAD_POINTS = grid(CARD.headA, 4, 2)
 // A no-shoot is another whole target in front: {x, y} is how far its center line and top edge
 // sit from this one's, in centimeters, and flip hangs it upside down.
 function open(t, [x, y]) {
-  if (t.cover && inside(COVERS[t.cover].shape, x, y)) return false;
+  if (t.cover && COVERS[t.cover].shapes.some(s => inside(s, x, y))) return false;
   return !(t.noshoots || []).some(n => {
     const nx = x - n.x, ny = y - n.y;
     return inside(CARD.edge, nx, n.flip ? CARD.height - ny : ny);

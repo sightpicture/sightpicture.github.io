@@ -3,9 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { STAGES } from '../js/stages/stages.js';
 import {
-  canSee, visibleFrom, keepInside, facing, roundCount, uncovered, arrivals, cleanPlan, planFeet, stagePar, stageRounds, roomNeeded, reach, lookDown, targetY, EYE, isSteel,
+  canSee, canShoot, visibleFrom, keepInside, facing, roundCount, uncovered, arrivals, cleanPlan, planFeet, stagePar, stageRounds, roomNeeded, reach, lookDown, targetY, EYE, isSteel,
 } from '../js/stages/rules.js';
 import { CARD, COVERS, inside, legal, openPoints } from '../js/stages/targets.js';
+import { briefFor, START } from '../js/stages/brief.js';
 
 const range = {
   area: { x0: -8, x1: 8, z0: 0, z1: 10 }, start: { x: 0, z: 0 }, focus: 30,
@@ -35,6 +36,48 @@ test('a port shows a target only when you line up with it', () => {
 test('a no-shoot over the A-zone blocks the shot', () => {
   const t = { id: 'N', type: 'paper', x: 0, z: 24, noshoots: [{ x: 0, y: 0 }] };
   assert.equal(canSee({ ...range, walls: [], targets: [t] }, at(0, 0), t), false);
+});
+test('a turned wall blocks along its own line', () => {
+  const T1 = { id: 'T1', type: 'paper', x: 0, z: 24 };
+  const s = turn => ({ ...range, barrels: [], walls: [{ x: 3, z: 12, w: 8, turn }], targets: [T1] });
+  assert.equal(canSee(s(0), at(0, 0), T1), false);
+  assert.equal(canSee(s(90), at(0, 0), T1), true); // runs downrange, 3 feet to the right
+  assert.equal(canSee(s(90), at(6, 0), T1), false);
+  // Its right end goes downrange, so its left end comes toward you.
+  const end = { ...range, barrels: [], walls: [{ x: 0, z: 12, w: 8, turn: 45 }], targets: [] };
+  const beside = (x, z) => canSee(end, at(x, z - 0.5), { type: 'paper', x, z: z + 0.5 });
+  assert.equal(beside(2, 14), false);
+  assert.equal(beside(2, 10), true);
+});
+test('with shooting boxes, you can only shoot from inside one, and from the right one', () => {
+  const s = { ...range, walls: [], barrels: [], boxes: [{ id: 'A', x0: -8, x1: -5, z0: 0, z1: 3 }, { id: 'B', x0: 5, x1: 8, z0: 0, z1: 3 }],
+    targets: [{ id: 'T1', type: 'paper', x: 0, z: 24 }, { id: 'T2', type: 'paper', x: 2, z: 24, only: 'B' }] };
+  assert.deepEqual(visibleFrom(s, at(0, 1)), []);
+  assert.deepEqual(visibleFrom(s, at(-6, 1)), ['T1']);
+  assert.deepEqual(visibleFrom(s, at(6, 1)), ['T1', 'T2']);
+  assert.equal(canShoot(s, at(-6, 1), s.targets[1]), false);
+  assert.deepEqual(visibleFrom(s, at(-4.5, 1)), []);
+  assert.deepEqual(visibleFrom({ ...s, lean: 0.7 }, at(-4.5, 1)), ['T1']);
+});
+test('follow turns the view toward the targets ahead of you', () => {
+  assert.ok(facing({ focus: 30 }, at(5, 0)) < 0);
+  assert.equal(facing({ focus: 30, follow: 1 }, at(5, 0)), 0);
+  assert.ok(facing({ focus: 30, follow: 2 }, at(5, 0)) > 0);
+});
+test('a target can ask for its own number of rounds', () => {
+  assert.equal(stageRounds({ targets: [{ type: 'paper', shots: 6 }, { type: 'paper' }, { type: 'steel' }] }), 9);
+});
+
+const read = s => Object.fromEntries(briefFor(s).map(p => [p.name, p.text]));
+test('a brief counts what it can and fills in what a stage leaves out', () => {
+  const b = read(range);
+  assert.equal(b.Scoring, 'Comstock, 7 rounds, 35 points.');
+  assert.equal(b.Targets, '3 cardboard targets and 1 mini popper.');
+  assert.equal(b['Scored hits'], 'Best 2 on each cardboard target. Steel must fall to score.');
+  assert.equal(b['Start position'], START);
+  assert.equal(b.Notes, undefined);
+  assert.equal(read({ ...range, brief: { start: 'Seated.', procedure: ' ' } })['Start position'], 'Seated.');
+  assert.ok(briefFor({ ...range, brief: 'junk' }).every(p => p.text));
 });
 test('you cannot leave the shooting area', () => {
   assert.deepEqual(keepInside(range, at(20, -3)), at(8, 0));
@@ -88,7 +131,9 @@ test('every kind of hard cover leaves the legal minimum open, and hides somethin
   for (const cover of Object.keys(COVERS)) {
     const p = openPoints({ cover });
     assert.ok(legal({ cover }), cover);
-    assert.ok(p.body.length < p.bodyAll, cover);
+    // These two stop at the A-zone's own lines, so they hide only C and D.
+    if (cover === 'sides' || cover === 'bottom') assert.ok(COVERS[cover].shapes.some(c => inside(c, 11, 52)));
+    else assert.ok(p.body.length < p.bodyAll, cover);
   }
 });
 test('a no-shoot that covers too much is not legal', () => {
@@ -153,6 +198,13 @@ for (const s of STAGES) {
     const r = roomNeeded(s, 4);
     assert.ok(r.wide <= 6.5 && r.deep <= 5);
     assert.ok(stageRounds(s) >= 7);
+  });
+}
+for (const s of STAGES) {
+  test(`${s.title}: has its own brief, and every target it names is there`, () => {
+    assert.ok(s.brief.start && s.brief.procedure);
+    const ids = Object.values(s.brief).join(' ').match(/\b[TSW]\d\b/g) || [];
+    for (const id of ids) assert.ok(s.targets.some(t => t.id === id), id);
   });
 }
 test('stage ids are unique', () => assert.equal(new Set(STAGES.map(s => s.id)).size, STAGES.length));

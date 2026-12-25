@@ -710,6 +710,8 @@ function renderInstructions() {
         <li>Press <strong>Open the stage</strong>. Turn on the camera and point it so it sees your shoulders and hips, then press <strong>Set my start spot</strong> and go stand there. The arrow keys work too.</li>
         <li>The view tilts down by itself when you get close to a low target, like steel behind a barrel. Press <strong>F</strong> to look farther down and <strong>R</strong> to look up.</li>
         <li>White targets are no-shoots, and black paint is hard cover: treat it as a wall. Every target leaves at least USPSA's minimum of A-zone open.</li>
+        <li>Read the stage brief, on the stage's page or under <strong>Brief</strong>. It covers where you start, what you do and how it's scored.</li>
+        <li>Walls are solid. Press <strong>Mesh walls</strong> for the see-through orange kind most clubs use.</li>
         <li>Walk the stage, then press <strong>Plan</strong> to choose your positions, target order and reloads.</li>
         <li>Press <strong>Start run</strong> and go to your start spot. After the start beep, shoot your plan. The double beep is your par.</li>
         <li>See your path drawn over your plan, and mark the run clean or not.</li>
@@ -747,7 +749,7 @@ function renderStagesTab(show) {
   const hash = location.hash;
   stagesLoading ??= import('./stages/ui.js').then(ui => {
     ui.init({
-      store, view, notice, notFound, route, keepAwake, beepOpts, delayRange, cls,
+      store, view, notice, notFound, route, keepAwake, beepOpts, delayRange, cls, esc,
       talk: () => state.settings.voice && voice.supported,
     });
     return ui;

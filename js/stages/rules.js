@@ -2,16 +2,30 @@
 // must reload, and how a run compares with the plan. tests/stages.test.mjs covers these.
 //
 // Everything is in feet. x is to the right, y is up, z is downrange. A stage is plain data:
+//   id, title, about       about is one line for the list and the top of the stage's page
+//   par                    a Grandmaster's time, in seconds
+//   brief {start, procedure, notes}  the written stage brief, all text and all optional. The rest
+//                          of the brief is worked out from the stage: see brief.js
+//   scoring                'Comstock' unless given, or 'Virginia Count'
 //   area {x0, x1, z0, z1}  where you may stand      start {x, z}
-//   focus                  the view turns toward the point x = 0, z = focus
-//   walls [{x, z, w, d, h, port}]  port {x, y, w, h} is a hole you shoot through (x, y: its middle)
+//   boxes [{id, x0, x1, z0, z1}]  separate shooting boxes inside the area. You may walk anywhere
+//                          in the area, but you can only shoot from inside a box. To start outside the
+//                          shooting area, make the area bigger and the shooting area a box
+//   lean                   feet your eyes may be past a box's lines and still shoot, 0 unless given
+//   focus, follow          the view turns toward the point x = follow * your own x, z = focus.
+//                          follow is 0 unless given: 0 always looks at the middle, 1 straight ahead
+//   walls [{x, z, w, d, h, turn, port}]  port {x, y, w, h} is a hole you shoot through (x, y: its
+//                          middle). turn is in degrees, around the wall's own middle: a positive
+//                          turn takes its right end downrange. 90 runs straight downrange
 //   barrels [[x, z]]
-//   targets [{id, type, x, z, y, turn, cover, noshoots}]
+//   targets [{id, type, x, z, y, turn, cover, noshoots, shots, only}]
 //     type: 'paper', 'swinger' (paper that swings), 'steel' (mini popper) or 'popper' (full size)
 //     y: height of a paper target's shoulders, 5 feet unless given
 //     turn: degrees the target is turned away from facing straight uprange
 //     cover: hard cover, one of COVERS in targets.js
 //     noshoots [{x, y, flip}]: no-shoots hung in front, offset in centimeters
+//     shots: rounds it needs, 2 for paper and 1 for steel unless given
+//     only: the id of the one box you may shoot it from
 //   noshoots [{x, z, y, turn}]  no-shoots standing on their own
 
 import { CARD, CM, POPPERS, openPoints, enoughOpen } from './targets.js';
@@ -27,13 +41,14 @@ export const isSteel = t => t.type in POPPERS;
 export const cardHeight = (t, y) => (t.y ?? SHOULDERS) + (CARD.shoulders - y) * CM;
 // The middle of what you shoot at: the lower A-zone, or a popper's circle.
 export const targetY = t => (isSteel(t) ? POPPERS[t.type].center / 12 : cardHeight(t, 34));
-export const roundsFor = t => (isSteel(t) ? 1 : 2);
+export const roundsFor = t => t.shots ?? (isSteel(t) ? 1 : 2);
 export const stageRounds = stage => stage.targets.reduce((n, t) => n + roundsFor(t), 0);
 export const targetById = (stage, id) => stage.targets.find(t => t.id === id);
 
 const box = (x0, x1, y0, y1, z0, z1) => ({ x0, x1, y0, y1, z0, z1 });
 
-// A wall as solid boxes: one, or the four pieces around its port.
+// A wall as solid boxes: one, or the four pieces around its port. They're as if the wall
+// weren't turned. square() below and the drawing code add the turn.
 export function wallBoxes(w) {
   const d = w.d ?? WALL_DEPTH, h = w.h ?? WALL_HEIGHT;
   const x0 = w.x - w.w / 2, x1 = w.x + w.w / 2, z0 = w.z - d / 2, z1 = w.z + d / 2;
@@ -45,11 +60,19 @@ export function wallBoxes(w) {
   ];
 }
 
+// A spot seen from a wall that's turned: rotated back around the wall's middle, so the wall's
+// boxes can be checked as if it stood square to the range.
+function square(w, p) {
+  if (!w.turn) return p;
+  const a = w.turn * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), x = p.x - w.x, z = p.z - w.z;
+  return { x: w.x + x * c + z * s, y: p.y, z: w.z - x * s + z * c };
+}
+
 const solids = new WeakMap();
 function solidBoxes(stage) {
   if (!solids.has(stage)) {
     solids.set(stage, [
-      ...(stage.walls || []).flatMap(wallBoxes),
+      ...(stage.walls || []).flatMap(w => wallBoxes(w).map(b => ({ ...b, wall: w }))),
       ...(stage.barrels || []).map(([x, z]) => box(x - BARREL_R, x + BARREL_R, 0, BARREL_H, z - BARREL_R, z + BARREL_R)),
       ...(stage.noshoots || []).flatMap(n => {
         // Its head and its body, near enough.
@@ -84,7 +107,7 @@ function crosses(a, b, k) {
 // You can take a popper when the full width of its circle is clear.
 export function canSee(stage, from, t) {
   const eye = { x: from.x, y: EYE, z: from.z }, solid = solidBoxes(stage);
-  const clear = to => !solid.some(k => crosses(eye, to, k));
+  const clear = to => !solid.some(k => (k.wall?.turn ? crosses(square(k.wall, eye), square(k.wall, to), k) : crosses(eye, to, k)));
   if (isSteel(t)) return [-0.25, 0, 0.25].every(dx => clear({ x: t.x + dx, y: targetY(t), z: t.z }));
   const turn = (t.turn || 0) * Math.PI / 180;
   const at = ([x, y]) => ({ x: t.x + x * CM * Math.cos(turn), y: cardHeight(t, y), z: t.z + x * CM * Math.sin(turn) });
@@ -92,15 +115,31 @@ export function canSee(stage, from, t) {
   const body = p.body.filter(q => clear(at(q))).length;
   return enoughOpen(body, 0, p) || enoughOpen(0, p.head.filter(q => clear(at(q))).length, p);
 }
-export const visibleFrom = (stage, from) => stage.targets.filter(t => canSee(stage, from, t)).map(t => t.id);
+
+// The shooting box you're standing in, if the stage has boxes.
+export function boxAt(stage, p) {
+  const m = stage.lean ?? 0;
+  return (stage.boxes || []).find(b => p.x >= b.x0 - m && p.x <= b.x1 + m && p.z >= b.z0 - m && p.z <= b.z1 + m);
+}
+// May you shoot this target from here? You must see it, from inside a box if the stage has any,
+// and from the right one if the target names it.
+export function canShoot(stage, from, t) {
+  if (stage.boxes?.length) {
+    const b = boxAt(stage, from);
+    if (!b || (t.only && t.only !== b.id)) return false;
+  }
+  return canSee(stage, from, t);
+}
+export const visibleFrom = (stage, from) => stage.targets.filter(t => canShoot(stage, from, t)).map(t => t.id);
 
 export function keepInside(stage, p) {
   const a = stage.area;
   return { x: Math.max(a.x0, Math.min(a.x1, p.x)), z: Math.max(a.z0, Math.min(a.z1, p.z)) };
 }
 
-// Which way you face, in radians: toward the middle of the stage's targets.
-export const facing = (stage, p) => Math.atan2(-p.x, stage.focus - p.z);
+// Which way you face, in radians: toward the middle of the targets, or of the ones ahead of
+// you on a stage with a follow.
+export const facing = (stage, p) => Math.atan2(((stage.follow ?? 0) - 1) * p.x, stage.focus - p.z);
 
 // The screen as angles, for someone `screen.distance` feet back from the middle of it: how far
 // it reaches up, down and to each side, as tangents. Screens hang lower than your eyes, so it
