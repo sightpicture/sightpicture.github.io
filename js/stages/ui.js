@@ -89,6 +89,7 @@ export function renderStage(id) {
     <p class="lede">${stage.about}</p>
     ${tooSmall()}
     <svg class="stage-map small" role="img" aria-label="The stage from above"></svg>
+    <p class="map-key"><span class="k-cover"></span> Hard cover <span class="k-noshoot"></span> No-shoot in front</p>
     <p class="hint">${plural(stageRounds(stage), 'round')}, ${plural(stage.targets.length, 'target')}. ${plan.length ? `Your plan: ${plural(plan.length, 'position')}.` : 'No plan yet. You make one on the stage.'}</p>
     <div class="par">
       <button type="button" class="adj" data-par="-0.5" aria-label="Lower par by half a second">−0.5</button>
@@ -156,8 +157,10 @@ function drawMap(svg, stage, { plan = [], chosen = -1, path = null }) {
     <text class="m-label" x="${stage.start.x}" y="${-stage.start.z + 1.9}">START</text>
     ${stage.targets.map(t => {
       const n = owner(t.id);
-      return `<g class="m-target${n >= 0 ? ' on' : ''}" data-target="${t.id}"><circle cx="${t.x}" cy="${-t.z}" r="1.05"/><text x="${t.x}" y="${-t.z}">${t.id}</text></g>`;
+      return `<g class="m-target${n >= 0 ? ' on' : ''}" data-target="${t.id}"><circle cx="${t.x}" cy="${-t.z}" r="1.05"/><text x="${t.x}" y="${-t.z}">${t.id}</text>
+        ${t.cover ? `<circle class="m-cover" cx="${t.x + 0.95}" cy="${-t.z - 0.85}" r="0.42"/>` : ''}${t.noshoots ? `<circle class="m-noshoot" cx="${t.x - 0.95}" cy="${-t.z - 0.85}" r="0.42"/>` : ''}</g>`;
     }).join('')}
+    ${(stage.noshoots || []).map(n => `<circle class="m-noshoot" cx="${n.x}" cy="${-n.z}" r="0.7"/>`).join('')}
     ${plan.map((p, i) => `<g class="m-pos${i === chosen ? ' on' : ''}" data-pos="${i}"><circle cx="${p.x}" cy="${-p.z}" r="1.15"/><text x="${p.x}" y="${-p.z}">${i + 1}</text></g>`).join('')}`;
 }
 

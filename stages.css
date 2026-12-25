@@ -12,6 +12,11 @@ label.check input { width: 22px; height: 22px; flex: none; accent-color: var(--a
 .m-area { fill: var(--slate-2); stroke: var(--red); stroke-width: .22; }
 [data-plan] .m-area { cursor: crosshair; }
 .m-wall { fill: var(--wall); }
+.m-target .m-cover { fill: #000; stroke: var(--ink); stroke-width: .12; }
+.m-target .m-noshoot, .m-noshoot { fill: #fff; stroke: #000; stroke-width: .12; }
+.map-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 0; color: var(--muted); font-size: .9rem; }
+.map-key span { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--ink); background: #000; }
+.map-key .k-noshoot { background: #fff; margin-left: 12px; }
 .m-barrel { fill: #5b94cc; }
 .m-start { fill: var(--ink); pointer-events: none; }
 .m-target circle { fill: var(--slate); stroke: var(--red-text); stroke-width: .16; }

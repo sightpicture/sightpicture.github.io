@@ -6,17 +6,28 @@
 //   focus                  the view turns toward the point x = 0, z = focus
 //   walls [{x, z, w, d, h, port}]  port {x, y, w, h} is a hole you shoot through (x, y: its middle)
 //   barrels [[x, z]]
-//   targets [{id, type: 'paper' | 'steel' | 'swinger', x, z, y, cover, noshoot}]
-//     cover: hard cover on the lower half. noshoot {dx, dy}: a no-shoot just in front.
+//   targets [{id, type, x, z, y, turn, cover, noshoots}]
+//     type: 'paper', 'swinger' (paper that swings), 'steel' (mini popper) or 'popper' (full size)
+//     y: height of a paper target's shoulders, 5 feet unless given
+//     turn: degrees the target is turned away from facing straight uprange
+//     cover: hard cover, one of COVERS in targets.js
+//     noshoots [{x, y, flip}]: no-shoots hung in front, offset in centimeters
+//   noshoots [{x, z, y, turn}]  no-shoots standing on their own
+
+import { CARD, CM, POPPERS, openPoints, enoughOpen } from './targets.js';
 
 export const EYE = 5.5;
 export const WALL_DEPTH = 0.3, WALL_HEIGHT = 7, BARREL_R = 0.95, BARREL_H = 3;
-export const PAPER = { w: 1.5, h: 2.5 };
+export const SHOULDERS = 5; // feet up, the usual height in USPSA's own stage diagrams
 export const AT_POSITION = 2.5; // this close to a planned position counts as being there
 export const SWING = { reach: 1.6, seconds: 2.6 };
 
-export const targetY = t => t.y ?? (t.type === 'steel' ? 1.7 : 4.2);
-export const roundsFor = t => (t.type === 'steel' ? 1 : 2);
+export const isSteel = t => t.type in POPPERS;
+// Feet from the ground to a spot `y` centimeters down a paper target.
+export const cardHeight = (t, y) => (t.y ?? SHOULDERS) + (CARD.shoulders - y) * CM;
+// The middle of what you shoot at: the lower A-zone, or a popper's circle.
+export const targetY = t => (isSteel(t) ? POPPERS[t.type].center / 12 : cardHeight(t, 34));
+export const roundsFor = t => (isSteel(t) ? 1 : 2);
 export const stageRounds = stage => stage.targets.reduce((n, t) => n + roundsFor(t), 0);
 export const targetById = (stage, id) => stage.targets.find(t => t.id === id);
 
@@ -40,9 +51,11 @@ function solidBoxes(stage) {
     solids.set(stage, [
       ...(stage.walls || []).flatMap(wallBoxes),
       ...(stage.barrels || []).map(([x, z]) => box(x - BARREL_R, x + BARREL_R, 0, BARREL_H, z - BARREL_R, z + BARREL_R)),
-      ...stage.targets.filter(t => t.noshoot).map(t => {
-        const x = t.x + t.noshoot.dx, y = targetY(t) + t.noshoot.dy;
-        return box(x - PAPER.w / 2, x + PAPER.w / 2, y - PAPER.h / 2, y + PAPER.h / 2, t.z - 0.2, t.z - 0.1);
+      ...(stage.noshoots || []).flatMap(n => {
+        // Its head and its body, near enough.
+        const half = 0.72 * Math.cos((n.turn || 0) * Math.PI / 180);
+        return [box(n.x - 0.25, n.x + 0.25, cardHeight(n, 15), cardHeight(n, 0), n.z - 0.05, n.z + 0.05),
+          box(n.x - half, n.x + half, cardHeight(n, 72), cardHeight(n, 16), n.z - 0.05, n.z + 0.05)];
       }),
     ]);
   }
@@ -66,11 +79,18 @@ function crosses(a, b, k) {
   return true;
 }
 
-// You can take a target when the whole width of its A-zone is clear, not just a sliver.
+// You can take a paper target when USPSA's minimum is open to you: a quarter of the lower
+// A-zone or all of the upper one, after its hard cover, no-shoots and any walls in the way.
+// You can take a popper when the full width of its circle is clear.
 export function canSee(stage, from, t) {
-  const eye = { x: from.x, y: EYE, z: from.z };
-  const y = targetY(t) + (t.cover ? 0.4 : 0);
-  return [-0.25, 0, 0.25].every(dx => !solidBoxes(stage).some(k => crosses(eye, { x: t.x + dx, y, z: t.z }, k)));
+  const eye = { x: from.x, y: EYE, z: from.z }, solid = solidBoxes(stage);
+  const clear = to => !solid.some(k => crosses(eye, to, k));
+  if (isSteel(t)) return [-0.25, 0, 0.25].every(dx => clear({ x: t.x + dx, y: targetY(t), z: t.z }));
+  const turn = (t.turn || 0) * Math.PI / 180;
+  const at = ([x, y]) => ({ x: t.x + x * CM * Math.cos(turn), y: cardHeight(t, y), z: t.z + x * CM * Math.sin(turn) });
+  const p = openPoints(t);
+  const body = p.body.filter(q => clear(at(q))).length;
+  return enoughOpen(body, 0, p) || enoughOpen(0, p.head.filter(q => clear(at(q))).length, p);
 }
 export const visibleFrom = (stage, from) => stage.targets.filter(t => canSee(stage, from, t)).map(t => t.id);
 

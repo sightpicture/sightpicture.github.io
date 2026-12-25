@@ -3,8 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { STAGES } from '../js/stages/stages.js';
 import {
-  canSee, visibleFrom, keepInside, facing, roundCount, uncovered, arrivals, cleanPlan, planFeet, stagePar, stageRounds, roomNeeded, reach, lookDown, targetY, EYE,
+  canSee, visibleFrom, keepInside, facing, roundCount, uncovered, arrivals, cleanPlan, planFeet, stagePar, stageRounds, roomNeeded, reach, lookDown, targetY, EYE, isSteel,
 } from '../js/stages/rules.js';
+import { CARD, COVERS, inside, legal, openPoints } from '../js/stages/targets.js';
 
 const range = {
   area: { x0: -8, x1: 8, z0: 0, z1: 10 }, start: { x: 0, z: 0 }, focus: 30,
@@ -32,7 +33,7 @@ test('a port shows a target only when you line up with it', () => {
   assert.equal(canSee(s, at(6, 5), T('A')), false);
 });
 test('a no-shoot over the A-zone blocks the shot', () => {
-  const t = { id: 'N', type: 'paper', x: 0, z: 24, noshoot: { dx: 0, dy: 0 } };
+  const t = { id: 'N', type: 'paper', x: 0, z: 24, noshoots: [{ x: 0, y: 0 }] };
   assert.equal(canSee({ ...range, walls: [], targets: [t] }, at(0, 0), t), false);
 });
 test('you cannot leave the shooting area', () => {
@@ -77,6 +78,24 @@ test('slower classes get longer pars', () => {
   assert.deepEqual(['GM', 'B', 'D'].map(c => stagePar({ par: 6 }, c)), [6, 8, 15]);
 });
 
+test('the card is the rulebook size, with every zone inside the next one out', () => {
+  const size = shape => [0, 1].map(k => Math.max(...shape.map(p => p[k])) - Math.min(...shape.map(p => p[k])));
+  assert.deepEqual([size(CARD.edge), size(CARD.bodyC), size(CARD.bodyA), size(CARD.headA)], [[45, 75], [30, 45], [15, 28], [10, 5]]);
+  const shrink = shape => shape.map(([x, y]) => [x * 0.98, y]);
+  for (const [x, y] of shrink(CARD.bodyA)) assert.ok(inside(CARD.bodyC, x * 0.99, y + (y < 34 ? 0.1 : -0.1)));
+});
+test('every kind of hard cover leaves the legal minimum open, and hides something', () => {
+  for (const cover of Object.keys(COVERS)) {
+    const p = openPoints({ cover });
+    assert.ok(legal({ cover }), cover);
+    assert.ok(p.body.length < p.bodyAll, cover);
+  }
+});
+test('a no-shoot that covers too much is not legal', () => {
+  assert.equal(legal({ noshoots: [{ x: 0, y: 0 }] }), false);
+  assert.equal(legal({ noshoots: [{ x: 20, y: 10 }] }), true);
+});
+
 // ---------- the stages themselves ----------
 const spots = s => {
   const out = [];
@@ -91,7 +110,7 @@ const offCenter = (s, p, t) => {
 // Is the whole A-zone on screen, top to bottom, once the view has tilted?
 const fits = (s, p, t, view) => {
   const ahead = Math.hypot(t.x - p.x, t.z - p.z), tilt = lookDown(s, p, view);
-  const half = t.type === 'steel' ? 0.42 : 0.5;
+  const half = isSteel(t) ? 0.33 : 0.46;
   const slope = y => Math.tan(Math.atan((y - EYE) / ahead) + tilt);
   return slope(targetY(t) + half) <= view.up && slope(targetY(t) - half) >= -view.down;
 };
@@ -110,7 +129,7 @@ for (const s of STAGES) {
       const n = good.filter(p => fits(s, p, t, tvFrom(s, p))).length;
       assert.ok(n >= 12 && n >= good.length * 0.75, `${t.id} fits from ${n} of ${good.length} spots`);
       // Low steel is why the view tilts, so it must fit from everywhere you can shoot it.
-      if (t.type === 'steel') assert.equal(n, good.length, `${t.id} fits from ${n} of ${good.length} spots`);
+      if (isSteel(t)) assert.equal(n, good.length, `${t.id} fits from ${n} of ${good.length} spots`);
     }
   });
   test(`${s.title}: every target can be shot, on screen, from a comfortable spot`, () => {
@@ -118,6 +137,10 @@ for (const s of STAGES) {
       const n = spots(s).filter(p => canSee(s, p, t) && offCenter(s, p, t) < 12).length;
       assert.ok(n >= 12, `${t.id} can be shot from only ${n} spots`);
     }
+  });
+  test(`${s.title}: hard cover and no-shoots are used, and every target is legal`, () => {
+    for (const t of s.targets) assert.ok(legal(t), t.id);
+    assert.ok(s.targets.some(t => t.cover) && s.targets.some(t => t.noshoots));
   });
   test(`${s.title}: you have to move`, () => {
     assert.ok(visibleFrom(s, s.start).length < s.targets.length);

@@ -1,7 +1,8 @@
 // Draws a stage in 3D. The screen is treated as a window onto the range: its real size and
 // your real distance from it set the view, so every target looks as big as it would there.
 import * as T from '../../vendor/three/three.min.js';
-import { EYE, BELOW_EYES, PAPER, SWING, BARREL_R, BARREL_H, targetY, wallBoxes, facing, WALL_HEIGHT, WALL_DEPTH } from './rules.js';
+import { EYE, BELOW_EYES, SWING, BARREL_R, BARREL_H, isSteel, cardHeight, wallBoxes, facing, WALL_HEIGHT, WALL_DEPTH } from './rules.js';
+import { CARD, CM, COVERS, POPPERS } from './targets.js';
 
 const NEAR = 0.2;
 
@@ -73,29 +74,50 @@ export function createScene(canvas) {
     }
     for (const [x, z] of stage.barrels || []) add(new T.CylinderGeometry(BARREL_R, BARREL_R, BARREL_H, 28), '#2f5f8f', x, BARREL_H / 2, z);
 
-    const sheet = () => new T.PlaneGeometry(PAPER.w, PAPER.h);
+    // Paper targets of the same kind share one picture.
+    const faces = new Map();
+    const face = (kind, cover = '') => {
+      if (!faces.has(kind + cover)) faces.set(kind + cover, cardFace(kind, cover));
+      return faces.get(kind + cover);
+    };
+    const sheet = () => new T.PlaneGeometry((CARD.width + 2 * CARD.border) * CM, (CARD.height + 2 * CARD.border) * CM);
+    const middle = CARD.height / 2;
+    // A paper target with its no-shoots, hung in g so that y is measured from the ground.
+    const hang = (g, t, kind) => {
+      add(sheet(), face(kind, t.cover), 0, cardHeight(t, middle), 0, g);
+      (t.noshoots || []).forEach((n, i) => {
+        const o = add(sheet(), face('noshoot'), n.x * CM, cardHeight(t, middle + n.y), -0.06 - i * 0.03, g);
+        if (n.flip) o.rotation.z = Math.PI;
+      });
+    };
+    const stand = (t, kind) => {
+      const g = new T.Group();
+      g.position.set(t.x, 0, -t.z);
+      g.rotation.y = (t.turn || 0) * Math.PI / 180;
+      scene.add(g);
+      hang(g, t, kind);
+      // Two wooden sticks in a base, up to where the card is stapled.
+      const top = cardHeight(t, 45);
+      for (const e of [-1, 1]) add(new T.BoxGeometry(0.12, top, 0.06), '#d9b98a', e * 0.55, top / 2, 0.06, g);
+      add(new T.BoxGeometry(1.5, 0.12, 0.12), '#c7a878', 0, 0.06, 0.06, g);
+    };
     for (const t of stage.targets) {
-      const y = targetY(t);
-      if (t.type === 'steel') {
-        add(new T.BoxGeometry(0.4, y, 0.08), '#f5f5f5', t.x, y / 2, t.z);
-        add(new T.CylinderGeometry(0.42, 0.42, 0.08, 28), '#f5f5f5', t.x, y, t.z).rotation.x = Math.PI / 2;
-        continue;
-      }
-      if (t.type === 'swinger') {
+      if (isSteel(t)) popper(add, t);
+      else if (t.type === 'swinger') {
         // Swings from a pivot near the ground, like the real thing.
-        const g = new T.Group();
-        g.position.set(t.x, 0.6, -t.z);
+        const pivot = 0.6, g = new T.Group(), arm = cardHeight(t, middle) - pivot;
+        g.position.set(t.x, pivot, -t.z);
         scene.add(g);
-        add(sheet(), paper('#c49a62', t.cover), 0, y - 0.6, 0, g);
-        add(new T.BoxGeometry(0.14, y - 0.6, 0.06), '#5b5e63', 0, (y - 0.6) / 2, 0.06, g);
+        const card = new T.Group();
+        card.position.y = -pivot;
+        g.add(card);
+        hang(card, t, 'card');
+        add(new T.BoxGeometry(0.14, arm, 0.06), '#5b5e63', 0, arm / 2, 0.06, g);
         add(new T.BoxGeometry(1.6, 0.6, 0.6), '#5b5e63', t.x, 0.3, t.z);
-        swingers.push({ g, lean: Math.asin(SWING.reach / (y - 0.6)) });
-        continue;
-      }
-      add(sheet(), paper('#c49a62', t.cover), t.x, y, t.z);
-      for (const e of [-1, 1]) add(new T.BoxGeometry(0.1, y - 0.6, 0.06), '#d9b98a', t.x + e * 0.5, (y - 0.6) / 2, t.z + 0.06);
-      if (t.noshoot) add(sheet(), paper('#f3f2ec'), t.x + t.noshoot.dx, y + t.noshoot.dy, t.z - 0.15);
+        swingers.push({ g, lean: Math.asin(SWING.reach / arm) });
+      } else stand(t, 'card');
     }
+    for (const n of stage.noshoots || []) stand(n, 'noshoot');
     marks = new T.Group();
     scene.add(marks);
   }
@@ -133,25 +155,72 @@ export function createScene(canvas) {
   };
 }
 
-// A USPSA-size target: 18 by 30 inches, with a 6 by 11 inch A-zone and a 4 by 2 inch head box.
-function paper(color, cover) {
-  const c = document.createElement('canvas');
-  c.width = 360; c.height = 600;
+// A popper cut from steel plate, to the rulebook's sizes.
+function popper(add, t) {
+  const p = POPPERS[t.type], IN = 1 / 12, white = '#f1f1ee';
+  const s = new T.Shape();
+  s.moveTo(-p.foot, 0);
+  s.lineTo(p.foot, 0);
+  s.lineTo(p.hip, p.center - Math.sqrt(p.circle ** 2 - p.hip ** 2));
+  s.absarc(0, p.center, p.circle, -Math.acos(p.hip / p.circle), Math.acos(p.neck / p.circle), false);
+  s.lineTo(p.neck, p.center + p.top);
+  s.absarc(0, p.center + p.top, p.neck, 0, Math.PI, false);
+  s.lineTo(-p.neck, p.center + Math.sqrt(p.circle ** 2 - p.neck ** 2));
+  s.absarc(0, p.center, p.circle, Math.PI - Math.acos(p.neck / p.circle), Math.PI + Math.acos(p.hip / p.circle), false);
+  s.closePath();
+  const g = new T.ExtrudeGeometry(s, { depth: 0.5, bevelEnabled: false, curveSegments: 20 });
+  g.scale(IN, IN, IN);
+  add(g, white, t.x, 0, t.z);
+  add(new T.BoxGeometry(p.foot * 4 * IN, 0.08, 0.9), '#6a6d72', t.x, 0.04, t.z);
+}
+
+// The face of a paper target, drawn from the rulebook's measurements. kind is 'card' for a
+// scoring target or 'noshoot' for a white one.
+function cardFace(kind, cover) {
+  const px = 16, b = CARD.border, c = document.createElement('canvas');
+  c.width = (CARD.width + 2 * b) * px;
+  c.height = (CARD.height + 2 * b) * px;
   const g = c.getContext('2d');
-  g.beginPath();
-  [[120, 0], [240, 0], [240, 120], [300, 120], [360, 200], [360, 440], [270, 600], [90, 600], [0, 440], [0, 200], [60, 120], [120, 120]]
-    .forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-  g.closePath();
-  g.fillStyle = color;
+  g.scale(px, px);
+  g.translate(CARD.width / 2 + b, b);
+  const trace = shape => { g.beginPath(); shape.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); };
+  const white = kind === 'noshoot';
+
+  // The sheet, with the narrow border outside the scoring edge that doesn't count.
+  trace(CARD.edge);
+  g.fillStyle = g.strokeStyle = white ? '#f4f3ee' : '#bd9058';
+  g.lineWidth = 2 * b;
+  g.lineJoin = 'miter';
   g.fill();
-  if (cover) { g.save(); g.clip(); g.fillStyle = '#1d1d1f'; g.fillRect(0, 300, 360, 300); g.restore(); }
-  g.strokeStyle = '#00000030';
-  g.lineWidth = 2;
-  g.strokeRect(120, 140, 120, 220);
-  g.strokeRect(140, 40, 80, 40);
+  g.stroke();
+  // Paper grain and the faint ribs of corrugated cardboard.
+  g.save();
+  g.globalCompositeOperation = 'source-atop';
+  let seed = 11;
+  const next = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (let x = -23; x < 23; x += 0.7) { g.fillStyle = `rgba(90, 55, 20, ${white ? 0.012 : 0.05})`; g.fillRect(x, -1, 0.3, 77); }
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = next() < 0.5 ? `rgba(70, 40, 15, ${white ? 0.03 : 0.1})` : 'rgba(255, 240, 210, 0.1)';
+    g.fillRect(next() * 46 - 23, next() * 76 - 0.5, 0.3 + next() * 1.6, 0.12);
+  }
+  if (cover) { trace(COVERS[cover].shape); g.fillStyle = '#17181a'; g.fill(); }
+  g.restore();
+
+  // Perforated scoring lines.
+  g.strokeStyle = white ? 'rgba(60, 60, 60, 0.3)' : 'rgba(62, 34, 10, 0.7)';
+  g.lineWidth = 0.28;
+  g.setLineDash([0.9, 0.35]);
+  for (const zone of [CARD.edge, CARD.bodyC, CARD.bodyA, CARD.headA]) { trace(zone); g.stroke(); }
+  g.setLineDash([]);
+  g.fillStyle = 'rgba(62, 34, 10, 0.6)';
+  g.font = '600 2.2px system-ui';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  if (!white) for (const [letter, x, y] of [['A', 0, 5], ['A', 0, 34], ['C', 11.2, 34], ['C', -11.2, 34], ['D', 18.7, 34], ['D', -18.7, 34]]) g.fillText(letter, x, y);
+
   const map = new T.CanvasTexture(c);
   map.colorSpace = T.SRGBColorSpace;
-  map.anisotropy = 8;
+  map.anisotropy = 16;
   return new T.MeshStandardMaterial({ map, alphaTest: 0.5, side: T.DoubleSide, roughness: 1 });
 }
 
