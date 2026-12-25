@@ -28,7 +28,7 @@ label.check input { width: 22px; height: 22px; flex: none; accent-color: var(--a
 .m-barrel { fill: #5b94cc; }
 .m-start { fill: var(--ink); pointer-events: none; }
 .m-target circle { fill: var(--slate); stroke: var(--red-text); stroke-width: .16; }
-.m-target.on circle { fill: var(--paster); stroke: var(--paster); }
+.m-target.on circle:first-child { fill: var(--paster); stroke: var(--paster); }
 .stage-map .m-target.on text, .stage-map .m-pos text { fill: var(--tape); }
 [data-plan] .m-target { cursor: pointer; }
 .m-pos circle { fill: var(--amber); }
@@ -82,3 +82,64 @@ label.check input { width: 22px; height: 22px; flex: none; accent-color: var(--a
 }
 /* Five tabs on the narrowest phones. */
 @media (max-width: 350px) { .tabs a { padding: 0 3px; font-size: .92rem; } }
+
+/* ---------- stage builder ---------- */
+main:has(.builder) { max-width: 1360px; }
+.howto h4 { font: 700 1.15rem/1.2 var(--display); margin: 20px 0 8px; }
+.builder { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.b-left, .b-right { min-width: 0; }
+.b-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.b-tools { gap: 6px; }
+.b-tools .small-btn { padding: 0 9px; font-size: .95rem; }
+.b-key { flex-wrap: nowrap; }
+.b-key span { flex: none; }
+.b-key b { font-weight: 400; }
+.b-map { width: 100%; height: 60dvh; }
+.b-map:focus-visible { outline-offset: -3px; }
+.b-map [data-kind], .b-you, .b-handle { cursor: grab; }
+.b-hit { fill: transparent; }
+.b-grid { stroke: var(--line); stroke-width: .06; }
+.stage-map .b-yards { font-size: .85px; font-weight: 400; fill: var(--muted); }
+.b-map .m-box { pointer-events: all; }
+.b-map .m-start { pointer-events: all; }
+.m-target.seen circle:first-child { stroke: #7CC4FF; stroke-width: .24; }
+.b-sight { stroke: #7CC4FF; stroke-width: .07; pointer-events: none; }
+.b-dot { fill: #7CC4FF; stroke: var(--tape); stroke-width: .12; }
+.map-key .k-you { background: #7CC4FF; border-color: #7CC4FF; }
+.b-handle { fill: var(--amber); stroke: var(--tape); stroke-width: .12; }
+.m-target.on[data-kind] circle:first-child { fill: var(--amber); stroke: #fff; stroke-width: .2; }
+.b-wall.on .m-wall, .b-barrel.on .m-barrel, .b-start.on .m-start { fill: var(--amber); }
+.b-box.on .m-box, .b-white.on .m-noshoot { stroke: var(--amber); stroke-width: .3; }
+.b-checks { margin-top: 12px; padding: 10px 14px; border-radius: 6px; background: var(--slate-2); border: 1px solid var(--line); }
+.b-checks.bad { border-color: var(--amber); }
+.b-checks p { margin: 0; }
+.b-checks ul { margin: 6px 0 0; padding-left: 1.2em; }
+.b-panel { gap: 14px; }
+.b-panel .group-name { margin: 8px 0 0; }
+.b-panel select {
+  height: 52px; width: 100%; min-width: 0; padding: 0 10px; font: inherit;
+  background: var(--slate-2); color: var(--ink); border: 2px solid var(--edge); border-radius: 6px;
+}
+.b-panel textarea { min-height: 68px; }
+.b-panel .two { align-items: end; }
+.b-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.b-head h3 { margin: 0; font: 700 1.4rem/1.2 var(--display); }
+.b-item-actions, .b-more { display: flex; flex-wrap: wrap; gap: 8px; }
+.b-card { display: grid; gap: 10px; }
+.b-card svg { width: 100%; height: 280px; background: var(--tape); border-radius: 6px; user-select: none; -webkit-user-select: none; }
+.b-card .hint { margin: 0; }
+.c-card { fill: #bd9058; }
+.c-black { fill: #17181a; }
+.c-line { fill: none; stroke: rgba(62, 34, 10, .8); stroke-width: .5; stroke-dasharray: 1.4 .7; pointer-events: none; }
+.c-white { fill: #f4f3ee; stroke: #55585E; stroke-width: .5; cursor: grab; touch-action: none; }
+.b-front { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
+.b-front strong { flex: 1; }
+.b-front .two { flex-basis: 100%; }
+.b-actions.b-actions { grid-template-columns: 1fr 1fr 1.4fr; margin-top: 16px; }
+.b-actions button:disabled { opacity: .5; cursor: default; }
+.b-delete { color: var(--red-text); }
+@media (min-width: 900px) {
+  .builder { grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); align-items: start; }
+  .b-left { position: sticky; top: 84px; }
+  .b-map { height: calc(100dvh - 420px); min-height: 340px; }
+}

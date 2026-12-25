@@ -31,7 +31,7 @@ body {
   padding-bottom: var(--tabs-h);
 }
 body.running { overflow: hidden; }
-button, input { font: inherit; color: inherit; }
+button, input, textarea { font: inherit; color: inherit; }
 a { color: inherit; }
 :focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
 code { font-size: .9em; background: var(--slate-2); padding: 0 .3em; border-radius: 3px; }

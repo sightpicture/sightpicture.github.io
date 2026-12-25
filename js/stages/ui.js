@@ -3,6 +3,8 @@
 // and passes in `app`: saved data, settings and helpers it shares with the drills.
 import { STAGES } from './stages.js';
 import { briefFor } from './brief.js';
+import { cleanStages, isMine, refitPlan } from './custom.js';
+import { renderBuilder } from './builder.js';
 import {
   visibleFrom, keepInside, reach, lookDown, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roomNeeded, wallBoxes, BARREL_R,
 } from './rules.js';
@@ -27,7 +29,11 @@ let app = null;
 export const init = a => { app = a; };
 
 // The list's sections, in order.
-const groups = () => [{ title: '', stages: STAGES }];
+const mine = () => cleanStages(app.store.get('my-stages', []));
+const groups = () => [
+  { title: 'My stages', stages: mine(), action: '<a class="small-btn" href="#/stage-edit/new">New stage</a>', empty: 'Build your own stage, or open any stage below and copy it to change it.' },
+  { title: 'Built-in stages', stages: STAGES },
+];
 const stageById = id => groups().flatMap(g => g.stages).find(s => s.id === id);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const sec = n => (Number.isInteger(n) ? String(n) : n.toFixed(1));
@@ -41,7 +47,8 @@ function setup() {
   return out;
 }
 const saveSetup = change => app.store.set('stage-setup', { ...setup(), ...change });
-const planFor = stage => cleanPlan(stage, object(app.store.get('stage-plans', {}))[stage.id]);
+// Your own stages can change after you plan them, so their plans are checked against the layout.
+const planFor = stage => (isMine(stage.id) ? refitPlan : cleanPlan)(stage, object(app.store.get('stage-plans', {}))[stage.id]);
 function savePlan(stage, plan) {
   app.store.set('stage-plans', { ...object(app.store.get('stage-plans', {})), [stage.id]: plan });
 }
@@ -73,7 +80,7 @@ export function renderStages() {
     <h2 class="title">Stages</h2>
     <p class="lede">Walk a stage on your TV or monitor, make a plan, then shoot your plan on the beep.</p>
     ${tooSmall()}
-    ${groups().filter(g => g.stages.length).map(g => `${g.title ? `<h3 class="group-name">${g.title}</h3>` : ''}<ul class="rows">${g.stages.map(s => {
+    ${groups().filter(g => g.stages.length || g.empty).map(g => `${g.title ? `<div class="group-head"><h3 class="group-name">${g.title}</h3>${g.action || ''}</div>` : ''}${g.stages.length ? '' : `<p class="hint empty">${g.empty}</p>`}<ul class="rows">${g.stages.map(s => {
       const best = bestPar(s);
       return `<li><a class="row" href="#/stage/${s.id}">
         <span class="row-main"><span class="row-title">${app.esc(s.title)}</span><span class="row-sub">${plural(stageRounds(s), 'round')}, ${plural(s.targets.length, 'target')}</span></span>
@@ -95,6 +102,8 @@ export function renderStage(id) {
     <svg class="stage-map small" role="img" aria-label="The stage from above"></svg>
     <p class="map-key"><span class="k-cover"></span> Hard cover <span class="k-noshoot"></span> No-shoot in front</p>
     <p class="hint">${plural(stageRounds(stage), 'round')}, ${plural(stage.targets.length, 'target')}. ${plan.length ? `Your plan: ${plural(plan.length, 'position')}.` : 'No plan yet. You make one on the stage.'}</p>
+    <p class="actions b-item-actions">${isMine(stage.id) ? `<a class="small-btn" href="#/stage-edit/${stage.id}">Edit stage</a>` : ''}
+      <a class="small-btn" href="#/stage-edit/new/${stage.id}">Copy it to change it</a></p>
     <h3 class="group-name">Stage brief</h3>
     ${briefHtml(stage)}
     <h3 class="group-name">Par time</h3>
@@ -139,6 +148,23 @@ export function renderStage(id) {
       box.querySelector('.par-num').textContent = sec(parFor(stage));
     } else if (e.target.closest('[data-open]')) openStage(stage);
   };
+}
+
+// ---------- build or change your own stage ----------
+export function renderStageEdit(id, fromId) {
+  const own = id === 'new' ? null : mine().find(s => s.id === id), from = id === 'new' && fromId ? stageById(fromId) : null;
+  if ((id !== 'new' && !own) || (fromId && !from)) return app.notFound('That stage isn\'t in the list.', '#/stages', 'Stages');
+  renderBuilder(app, {
+    key: from ? `new/${from.id}` : id, own, from, setup, open: openStage,
+    back: own || from ? `#/stage/${(own || from).id}` : '#/stages',
+    save: stage => app.store.set('my-stages', own ? mine().map(s => (s.id === stage.id ? stage : s)) : [stage, ...mine()]),
+    remove: () => {
+      app.store.set('my-stages', mine().filter(s => s.id !== own.id));
+      for (const k of ['stage-plans', 'stage-runs', 'stage-pars']) {
+        app.store.set(k, Object.fromEntries(Object.entries(object(app.store.get(k, {}))).filter(([at]) => at.split(':')[0] !== own.id)));
+      }
+    },
+  });
 }
 
 // ---------- the map ----------
