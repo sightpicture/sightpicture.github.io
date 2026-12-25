@@ -38,7 +38,7 @@ export function createScene(canvas) {
       g.position.set(w.x, 0, -w.z);
       g.rotation.y = (w.turn || 0) * Math.PI / 180;
       walls.add(g);
-      for (const b of wallBoxes(w)) {
+      for (const b of panels(w)) {
         const wide = b.x1 - b.x0, high = b.y1 - b.y0, x = (b.x0 + b.x1) / 2 - w.x, y = (b.y0 + b.y1) / 2;
         if (!fence) { add(new T.BoxGeometry(wide, high, b.z1 - b.z0), '#d8d2c2', x, y, 0, g); continue; }
         const sheet = new T.PlaneGeometry(wide, high), uv = sheet.attributes.uv;
@@ -46,13 +46,13 @@ export function createScene(canvas) {
         add(sheet, fence, x, y, 0, g).castShadow = false;
       }
       const h = w.h ?? WALL_HEIGHT, d = (w.d ?? WALL_DEPTH) + 0.1, wood = '#8a5f35';
-      for (const e of [-1, 1]) add(new T.BoxGeometry(0.25, h, d), wood, e * (w.w / 2 - 0.125), h / 2, 0, g);
-      if (fence) for (const y of [0.125, h - 0.125]) add(new T.BoxGeometry(w.w - 0.5, 0.25, d), wood, 0, y, 0, g);
+      for (const e of [-1, 1]) add(new T.BoxGeometry(POST, h, d), wood, e * (w.w / 2 - POST / 2), h / 2, 0, g);
+      if (fence) for (const y of [POST / 2, h - POST / 2]) add(new T.BoxGeometry(w.w - 2 * POST, POST, d), wood, 0, y, 0, g);
       if (w.port) {
         const p = w.port, x = p.x - w.x;
         for (const e of [-1, 1]) {
-          add(new T.BoxGeometry(p.w + 0.2, 0.12, d), wood, x, p.y + e * (p.h / 2 + 0.06), 0, g);
-          add(new T.BoxGeometry(0.12, p.h, d), wood, x + e * (p.w / 2 + 0.06), p.y, 0, g);
+          add(new T.BoxGeometry(p.w + 2 * TRIM, TRIM, d), wood, x, p.y + e * (p.h + TRIM) / 2, 0, g);
+          add(new T.BoxGeometry(TRIM, p.h, d), wood, x + e * (p.w + TRIM) / 2, p.y, 0, g);
         }
       }
     }
@@ -178,6 +178,15 @@ export function createScene(canvas) {
     load, showMarks, showWalls, draw, camera,
     dispose() { free(scene); renderer.dispose(); renderer.forceContextLoss(); },
   };
+}
+
+// The panels of a wall as they're drawn: cut to fit between the posts and around the port's
+// frame. If the panels ran on into the wood, both would show at once and flicker as you move.
+const POST = 0.25, TRIM = 0.12;
+function panels(w) {
+  const cut = { ...w, w: w.w - 2 * POST };
+  if (w.port) cut.port = { ...w.port, w: w.port.w + 2 * TRIM, h: w.port.h + 2 * TRIM };
+  return wallBoxes(cut).filter(b => b.x1 - b.x0 > 0.01 && b.y1 - b.y0 > 0.01);
 }
 
 // Orange plastic snow fence, the kind most clubs staple to their wall frames. One tile of it
