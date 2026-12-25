@@ -11,15 +11,21 @@
 //
 // This worker sits at the site root, but it only handles this app's own files.
 // Anything else on sightpicture.github.io goes straight to the network.
-const VERSION = 'dryfire-v10';
+const VERSION = 'dryfire-v12';
 const PREFIX = 'dryfire-';
 const FILES = [
   './',
   'index.html',
   'style.css',
+  'stages.css',
   'js/app.js',
   'js/drills.js',
   'js/timer.js',
+  'js/stages/ui.js',
+  'js/stages/rules.js',
+  'js/stages/stages.js',
+  'js/stages/scene.js',
+  'js/stages/track.js',
   'DRILLS.md',
   'assets/wall.png',
   'manifest.webmanifest',
@@ -30,10 +36,23 @@ const FILES = [
 ];
 const DATA = 'DRILLS.md';
 
+// Big libraries for the Stages tab. Each is saved the first time it's used, not at install,
+// so phones that only run drills never download them. Bump VENDOR when one changes.
+const VENDOR = 'stages-vendor-1';
+const VENDOR_PREFIX = 'stages-vendor-';
+const VENDOR_FILES = [
+  'vendor/three/three.min.js',
+  'vendor/tracking/vision_bundle.mjs',
+  'vendor/tracking/vision_wasm_internal.js',
+  'vendor/tracking/vision_wasm_internal.wasm',
+  'vendor/tracking/pose_landmarker_lite.task',
+];
+
 const ROOT = new URL('./', self.location);
 const keyFor = f => new URL(f, ROOT).href;
 // Path on the site -> cache key, for this app's files only.
 const OWN = new Map(FILES.map(f => [new URL(f, ROOT).pathname, keyFor(f)]));
+const BIG = new Map(VENDOR_FILES.map(f => [new URL(f, ROOT).pathname, keyFor(f)]));
 
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
@@ -68,7 +87,7 @@ self.addEventListener('activate', e => {
   e.waitUntil((async () => {
     const keys = await caches.keys();
     // Only this app's old caches. Other tools on the site keep theirs.
-    await Promise.all(keys.filter(k => k.startsWith(PREFIX) && k !== VERSION).map(k => caches.delete(k)));
+    await Promise.all(keys.filter(k => (k.startsWith(PREFIX) && k !== VERSION) || (k.startsWith(VENDOR_PREFIX) && k !== VENDOR)).map(k => caches.delete(k)));
     await self.clients.claim();
   })());
 });
@@ -78,6 +97,8 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
+  const big = BIG.get(url.pathname);
+  if (big) return e.respondWith(savedOnUse(e, big));
   const key = OWN.get(url.pathname);
   if (!key) return; // not one of ours: the browser fetches it as usual
   e.respondWith(key === keyFor(DATA) ? freshData(e, req, key) : saved(req, key));
@@ -88,6 +109,18 @@ async function saved(req, key) {
   const hit = await caches.match(key, { cacheName: VERSION });
   if (hit) return hit;
   return fetch(req); // cache was cleared by the browser: fall back to the network
+}
+
+// Stage libraries: the saved copy, or download it now and save it for next time.
+async function savedOnUse(e, key) {
+  const hit = await caches.match(key, { cacheName: VENDOR });
+  if (hit) return hit;
+  const res = await fetch(`${key}?v=${VENDOR}`);
+  if (res.ok) {
+    const copy = res.clone();
+    e.waitUntil(caches.open(VENDOR).then(c => c.put(key, copy)).catch(() => { /* no room: download again next time */ }));
+  }
+  return res;
 }
 
 // DRILLS.md: the network copy when it comes quickly, else the saved one.

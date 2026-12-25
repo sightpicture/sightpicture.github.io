@@ -662,6 +662,7 @@ function renderInstructions() {
       <a href="#/instructions/run">Run a drill</a>
       <a href="#/instructions/par">Set your par</a>
       <a href="#/instructions/mine">Your own drills</a>
+      <a href="#/instructions/stages">Shoot a stage</a>
       <a href="#/instructions/phone">Phone tips</a>
     </nav>
 
@@ -701,6 +702,20 @@ function renderInstructions() {
       </ul>
     </section>
 
+    <section id="how-stages" class="howto">
+      <h3>Shoot a stage</h3>
+      <ol class="prose">
+        <li>Open the app on a laptop and plug it into a TV or monitor with a cable. Wireless casting adds delay.</li>
+        <li>On the <strong>Stages</strong> tab, pick a stage. Enter your screen size and how far back you'll stand, so the targets are drawn at the right size. On a small monitor, stand closer.</li>
+        <li>Press <strong>Open the stage</strong>. Turn on the camera and point it so it sees your shoulders and hips, then press <strong>Set my start spot</strong> and go stand there. The arrow keys work too.</li>
+        <li>The view tilts down by itself when you get close to a low target, like steel behind a barrel. Press <strong>F</strong> to look farther down and <strong>R</strong> to look up.</li>
+        <li>Walk the stage, then press <strong>Plan</strong> to choose your positions, target order and reloads.</li>
+        <li>Press <strong>Start run</strong> and go to your start spot. After the start beep, shoot your plan. The double beep is your par.</li>
+        <li>See your path drawn over your plan, and mark the run clean or not.</li>
+      </ol>
+      <p class="hint">A slide clicker's forward button starts and stops a run from where you stand. Camera pictures stay on your computer and are never saved. The camera's first use downloads about 20 MB.</p>
+    </section>
+
     <section id="how-phone" class="howto">
       <h3>Phone tips</h3>
       <ul class="prose">
@@ -724,6 +739,24 @@ function notFound(msg, href, label) {
   view(`<p class="hint">${esc(msg)}</p><a class="back" href="${href}">‹ ${esc(label)}</a>`);
 }
 
+// ---------- stages ----------
+// Loaded the first time you open the tab, so the drills start just as fast without it.
+let stagesLoading = null;
+function renderStagesTab(show) {
+  const hash = location.hash;
+  stagesLoading ??= import('./stages/ui.js').then(ui => {
+    ui.init({
+      store, view, notice, notFound, route, keepAwake, beepOpts, delayRange, cls,
+      talk: () => state.settings.voice && voice.supported,
+    });
+    return ui;
+  });
+  stagesLoading.then(ui => { if (location.hash === hash) show(ui); }, () => {
+    stagesLoading = null;
+    if (location.hash === hash) view('<p class="hint">Couldn\'t load the stages. Check your connection, then open this tab again.</p>');
+  });
+}
+
 // ---------- router ----------
 let lastHash = '';
 function route(scroll = true) {
@@ -733,7 +766,7 @@ function route(scroll = true) {
   const decode = x => { try { return decodeURIComponent(x); } catch { return x; } };
   const id = decode(a), id2 = decode(b);
   const tab = {
-    drill: 'drills', 'drill-edit': 'drills', routine: 'routines', 'routine-edit': 'routines', wall: 'instructions',
+    drill: 'drills', 'drill-edit': 'drills', routine: 'routines', 'routine-edit': 'routines', wall: 'instructions', stage: 'stages',
   }[name] || name;
   document.querySelectorAll('.tabs a').forEach(t => t.setAttribute('aria-current', t.dataset.tab === tab ? 'page' : 'false'));
   $('#view').onclick = null;
@@ -741,6 +774,7 @@ function route(scroll = true) {
   ({
     drills: renderDrills, drill: () => renderDrill(id), 'drill-edit': () => renderDrillEdit(id, id2),
     routines: renderRoutines, routine: () => renderRoutine(id), 'routine-edit': () => renderRoutineEdit(id, id2),
+    stages: () => renderStagesTab(ui => ui.renderStages()), stage: () => renderStagesTab(ui => ui.renderStage(id)),
     timer: renderTimer, instructions: renderInstructions, wall: renderInstructions,
   }[name] || renderDrills)();
   const section = tab === 'instructions' && id && document.getElementById('how-' + id);

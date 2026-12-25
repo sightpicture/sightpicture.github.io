@@ -5,7 +5,7 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $types = @{
   '.html' = 'text/html; charset=utf-8'; '.css' = 'text/css; charset=utf-8'; '.js' = 'text/javascript; charset=utf-8'
   '.md' = 'text/markdown; charset=utf-8'; '.png' = 'image/png'; '.webmanifest' = 'application/manifest+json'
-  '.json' = 'application/json'; '.svg' = 'image/svg+xml'
+  '.json' = 'application/json'; '.svg' = 'image/svg+xml'; '.mjs' = 'text/javascript; charset=utf-8'; '.wasm' = 'application/wasm'
 }
 $l = New-Object System.Net.HttpListener
 $l.Prefixes.Add("http://localhost:$Port/")
