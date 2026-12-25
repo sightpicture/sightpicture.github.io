@@ -57,6 +57,7 @@ label.check input { width: 22px; height: 22px; flex: none; accent-color: var(--a
 .st-btn.main { background: var(--amber); color: var(--tape); border-color: var(--amber); }
 .st-btn.stop { width: auto; background: var(--red); color: #fff; border-color: var(--red); }
 .st-btn:disabled { opacity: .5; cursor: default; }
+.st-note { align-self: center; padding: 8px 12px; border-radius: 6px; background: rgba(30, 31, 34, .88); }
 .st-sheet { position: absolute; inset: 0; padding: 20px; background: var(--slate); display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 24px; }
 .st-sheet .stage-map { width: 100%; height: calc(100dvh - 40px); }
 .st-side { overflow: auto; height: calc(100dvh - 40px); padding: 0 8px 8px 4px; }

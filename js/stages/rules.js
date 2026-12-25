@@ -153,24 +153,71 @@ export function keepInside(stage, p) {
 // you on a stage with a follow.
 export const facing = (stage, p) => Math.atan2(((stage.follow ?? 0) - 1) * p.x, stage.focus - p.z);
 
-// The screen as angles, for someone `screen.distance` feet back from the middle of it: how far
-// it reaches up, down and to each side, as tangents. Screens hang lower than your eyes, so it
-// shows more ground than sky.
+// The screen as angles, for someone `screen.distance` feet back from it and `screen.side` feet
+// right of its middle: how far it reaches each way, as tangents. Stand to the left and you see
+// less to your left, the way you would through a window. Screens hang lower than your eyes, so
+// it shows more ground than sky.
 export const BELOW_EYES = 0.25; // of the screen's height
 export function reach(screen, aspect) {
-  const h = screen.width / aspect;
-  return { up: (0.5 - BELOW_EYES) * h / screen.distance, down: (0.5 + BELOW_EYES) * h / screen.distance, side: screen.width / 2 / screen.distance };
+  const h = screen.width / aspect, d = screen.distance, side = screen.side ?? 0;
+  return { up: (0.5 - BELOW_EYES) * h / d, down: (0.5 + BELOW_EYES) * h / d, left: (screen.width / 2 + side) / d, right: (screen.width / 2 - side) / d };
+}
+
+// Which way the view turns, in radians, so what you can shoot from here is on screen. It stays
+// as near as it can to `facing`. When the targets are spread wider than the screen, the left of
+// the shooting area shows the ones on the left, and the right the ones on the right.
+// span {lo, hi} is the targets' outer edges, and across is how far along the area you are, 0 to 1.
+export function turnTo(span, facing, across, view) {
+  const first = span.lo + Math.atan(view.left), last = span.hi - Math.atan(view.right);
+  if (last <= first) return Math.max(last, Math.min(first, facing));
+  return first + (last - first) * Math.max(0, Math.min(1, (across - 0.2) / 0.6));
+}
+// The outer edges of some targets, as angles from p, with a little room around them.
+export function spanOf(p, targets) {
+  const out = { lo: Infinity, hi: -Infinity };
+  for (const t of targets) {
+    const at = Math.atan2(t.x - p.x, t.z - p.z), room = Math.atan((isSteel(t) ? 0.5 : 0.75) / Math.hypot(t.x - p.x, t.z - p.z)) + 0.02;
+    out.lo = Math.min(out.lo, at - room);
+    out.hi = Math.max(out.hi, at + room);
+  }
+  return targets.length ? out : null;
+}
+export function across(stage, p) {
+  const b = boxAt(stage, p), m = b ? stage.lean ?? 0 : 0, a = b || stage.area;
+  return (p.x - a.x0 + m) / (a.x1 - a.x0 + 2 * m);
+}
+
+// Targets come and go as you move, so a span is blended from the spots around you. That way the
+// view turns smoothly and holds still when you do. Each spot is worked out once.
+const STEP = 0.5, BLEND = 1.5; // feet
+const spans = new WeakMap();
+export function heading(stage, p, view) {
+  if (!spans.has(stage)) spans.set(stage, new Map());
+  const known = spans.get(stage), base = facing(stage, p);
+  let lo = 0, hi = 0, seen = 0, all = 0;
+  for (let i = Math.ceil((p.x - BLEND) / STEP); i * STEP < p.x + BLEND; i++) {
+    for (let k = Math.ceil((p.z - BLEND) / STEP); k * STEP < p.z + BLEND; k++) {
+      const spot = keepInside(stage, { x: i * STEP, z: k * STEP }), key = `${spot.x},${spot.z}`;
+      if (!known.has(key)) known.set(key, spanOf(spot, stage.targets.filter(t => canShoot(stage, spot, t))));
+      const s = known.get(key), w = (1 - Math.abs(i * STEP - p.x) / BLEND) * (1 - Math.abs(k * STEP - p.z) / BLEND);
+      all += w;
+      if (s) { lo += s.lo * w; hi += s.hi * w; seen += w; }
+    }
+  }
+  if (!seen) return base;
+  const want = turnTo({ lo: lo / seen, hi: hi / seen }, base, across(stage, p), view);
+  return base + (want - base) * Math.min(1, seen / all * 2.5);
 }
 
 // How far to look down, in radians, so the lowest target you can shoot from here is on screen.
 // It's 0 until something is too low to fit, like steel close behind a barrel.
+// turn is which way the view is turned.
 const LOW_ROOM = 0.6; // feet to show below the middle of a target
-export function lookDown(stage, p, view) {
+export function lookDown(stage, p, view, turn = heading(stage, p, view)) {
   let most = 0;
   for (const t of stage.targets) {
-    const ahead = Math.hypot(t.x - p.x, t.z - p.z);
-    const side = Math.atan2(t.x - p.x, t.z - p.z) - facing(stage, p);
-    if (Math.abs(side) > Math.atan(view.side) || !canSee(stage, p, t)) continue;
+    const ahead = Math.hypot(t.x - p.x, t.z - p.z), side = Math.atan2(t.x - p.x, t.z - p.z) - turn;
+    if (side < -Math.atan(view.left) || side > Math.atan(view.right) || !canSee(stage, p, t)) continue;
     most = Math.max(most, Math.atan((EYE - targetY(t) + LOW_ROOM) / (ahead * Math.cos(side))) - Math.atan(view.down));
   }
   return most;

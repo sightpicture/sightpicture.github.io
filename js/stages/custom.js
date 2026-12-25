@@ -5,7 +5,7 @@
 // A built stage is the same plain data as the ones in stages.js (see the top of rules.js),
 // with an id that starts with "mine-". `focus` and `par` are worked out, not typed.
 import {
-  canShoot, visibleFrom, keepInside, facing, roomNeeded, isSteel, stageRounds, roundsFor, cleanPlan, BARREL_R, SHOULDERS, WALL_HEIGHT,
+  canShoot, visibleFrom, keepInside, facing, turnTo, spanOf, across, roomNeeded, isSteel, stageRounds, roundsFor, cleanPlan, BARREL_R, SHOULDERS, WALL_HEIGHT,
 } from './rules.js';
 import { COVERS, legal } from './targets.js';
 
@@ -29,6 +29,7 @@ export const MAX_NOSHOOTS = 3;  // in front of one target
 export const MAX_BOXES = 6;
 export const SCORING = ['Comstock', 'Virginia Count'];
 export const SIDE = 12;         // degrees off center that still fit on a 65-inch TV from 10 feet
+const TV = { left: Math.tan(SIDE * Math.PI / 180), right: Math.tan(SIDE * Math.PI / 180) };
 
 export const clamp = (v, [lo, hi]) => Math.max(lo, Math.min(hi, v));
 const num = (v, limits, d) => (Number.isFinite(v) ? clamp(v, limits) : d);
@@ -189,6 +190,14 @@ const shootFrom = stage => {
 };
 const onScreen = (stage, { t, from }) => from.filter(p => offCenter(stage, p, t) < SIDE).length;
 
+// The same, once the view has turned toward what you can shoot from each spot.
+function shownTurned(stage, seen) {
+  const at = new Map();
+  for (const { t, from } of seen) for (const p of from) at.set(p, [...(at.get(p) || []), t]);
+  const turn = new Map([...at].map(([p, targets]) => [p, turnTo(spanOf(p, targets), facing(stage, p), across(stage, p), TV)]));
+  return ({ t, from }) => from.some(p => Math.abs(Math.atan2(t.x - p.x, t.z - p.z) - turn.get(p)) * 180 / Math.PI < SIDE);
+}
+
 // Which way the view turns as you move (focus and follow, see rules.js). Pick the pair that
 // keeps the hardest target on screen from the most places.
 function bestView(stage, seen) {
@@ -224,7 +233,7 @@ function check(stage, seen, setup) {
   const rest = seen.filter(v => !illegal.includes(v.t.id));
   const hidden = rest.filter(v => !v.from.length).map(v => v.t.id);
   say(hidden, 'can\'t be shot from anywhere in the shooting area.', 'can\'t be shot from anywhere in the shooting area.');
-  const wide = rest.filter(v => v.from.length && !onScreen(stage, v)).map(v => v.t.id);
+  const shown = shownTurned(stage, seen), wide = rest.filter(v => v.from.length && !shown(v)).map(v => v.t.id);
   say(wide, 'is too far to the side to fit on most screens.', 'are too far to the side to fit on most screens.');
 
   const inArea = (x, z, room = 0) => x > a.x0 - room && x < a.x1 + room && z > a.z0 - room && z < a.z1 + room;

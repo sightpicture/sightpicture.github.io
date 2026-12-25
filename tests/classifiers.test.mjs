@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { STAGES } from '../js/stages/stages.js';
 import { CLASSIFIERS } from '../js/stages/classifiers.js';
-import { canShoot, visibleFrom, keepInside, facing, roundCount, uncovered, roomNeeded, reach, lookDown, targetY, stageRounds, roundsFor, isSteel, EYE } from '../js/stages/rules.js';
+import { canShoot, visibleFrom, keepInside, heading, roundCount, uncovered, roomNeeded, reach, lookDown, targetY, stageRounds, roundsFor, isSteel, EYE } from '../js/stages/rules.js';
 import { legal } from '../js/stages/targets.js';
 import { briefFor } from '../js/stages/brief.js';
 
@@ -13,13 +13,13 @@ const spots = s => {
   return out;
 };
 // 65 inches, starting 10 feet back, and getting closer to it as you move up at 4 stage feet a foot.
-const tvFrom = (s, p) => reach({ width: 4.72, distance: 10 - (p.z - s.start.z) / 4 }, 16 / 9);
+const tvFrom = (s, p) => reach({ width: 4.72, distance: 10 - (p.z - s.start.z) / 4, side: (p.x - s.start.x) / 4 }, 16 / 9);
 // Is the middle of the target on that TV, side to side and top to bottom?
 function onScreen(s, p, t) {
-  const view = tvFrom(s, p), side = Math.atan2(t.x - p.x, t.z - p.z) - facing(s, p);
+  const view = tvFrom(s, p), side = Math.atan2(t.x - p.x, t.z - p.z) - heading(s, p, view);
   const ahead = Math.hypot(t.x - p.x, t.z - p.z), half = isSteel(t) ? 0.33 : 0.46, tilt = lookDown(s, p, view);
   const slope = y => Math.tan(Math.atan((y - EYE) / ahead) + tilt);
-  return Math.abs(Math.tan(side)) < view.side && slope(targetY(t) + half) <= view.up && slope(targetY(t) - half) >= -view.down;
+  return Math.tan(side) < view.right && Math.tan(side) > -view.left && slope(targetY(t) + half) <= view.up && slope(targetY(t) - half) >= -view.down;
 }
 const byNumber = n => CLASSIFIERS.filter(s => s.source.number === n);
 const whole = s => s.whole ?? s;

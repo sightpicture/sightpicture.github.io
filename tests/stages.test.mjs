@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { STAGES } from '../js/stages/stages.js';
 import {
-  canSee, canShoot, visibleFrom, keepInside, facing, roundCount, uncovered, arrivals, cleanPlan, planFeet, stagePar, stageRounds, roomNeeded, reach, lookDown, targetY, EYE, isSteel,
+  canSee, canShoot, visibleFrom, keepInside, facing, heading, turnTo, roundCount, uncovered, arrivals, cleanPlan, planFeet, stagePar, stageRounds, roomNeeded, reach, lookDown, targetY, EYE, isSteel,
 } from '../js/stages/rules.js';
 import { CARD, COVERS, inside, legal, openPoints } from '../js/stages/targets.js';
 import { briefFor, START } from '../js/stages/brief.js';
@@ -67,6 +67,15 @@ test('follow turns the view toward the targets ahead of you', () => {
   assert.ok(facing({ focus: 30 }, at(5, 0)) < 0);
   assert.equal(facing({ focus: 30, follow: 1 }, at(5, 0)), 0);
   assert.ok(facing({ focus: 30, follow: 2 }, at(5, 0)) > 0);
+});
+test('the view turns no farther than it needs to, and picks a side when it can\'t show both', () => {
+  const view = { left: 0.2, right: 0.2 }, half = Math.atan(0.2);
+  assert.equal(turnTo({ lo: -0.1, hi: 0.1 }, 0, 0.5, view), 0);
+  assert.ok(Math.abs(turnTo({ lo: -0.4, hi: -0.1 }, 0, 0.5, view) - (-0.4 + half)) < 1e-9);
+  const wide = { lo: -0.5, hi: 0.5 };
+  assert.ok(Math.abs(turnTo(wide, 0, 0, view) - (-0.5 + half)) < 1e-9);
+  assert.ok(Math.abs(turnTo(wide, 0, 0.5, view)) < 1e-9);
+  assert.ok(Math.abs(turnTo(wide, 0, 1, view) - (0.5 - half)) < 1e-9);
 });
 test('a target can ask for its own number of rounds', () => {
   assert.equal(stageRounds({ targets: [{ type: 'paper', shots: 6 }, { type: 'paper' }, { type: 'steel' }] }), 9);
@@ -159,10 +168,10 @@ const spots = s => {
   for (let x = s.area.x0; x <= s.area.x1; x += 0.5) for (let z = s.area.z0; z <= s.area.z1; z += 0.5) out.push(at(x, z));
   return out;
 };
-// How far off center a target sits on screen, in degrees. A 65-inch TV from 10 feet shows 13 each way.
-const offCenter = (s, p, t) => {
-  const a = Math.atan2(t.x - p.x, t.z - p.z) - facing(s, p);
-  return Math.abs(a * 180 / Math.PI);
+// Is the middle of a target on screen, side to side, once the view has turned?
+const across = (s, p, t) => {
+  const view = tvFrom(s, p), a = Math.tan(Math.atan2(t.x - p.x, t.z - p.z) - heading(s, p, view));
+  return a > -view.left && a < view.right;
 };
 // Is the whole A-zone on screen, top to bottom, once the view has tilted?
 const fits = (s, p, t, view) => {
@@ -172,7 +181,7 @@ const fits = (s, p, t, view) => {
   return slope(targetY(t) + half) <= view.up && slope(targetY(t) - half) >= -view.down;
 };
 // 65 inches, starting 10 feet back, and getting closer to it as you move up at 4 stage feet a foot.
-const tvFrom = (s, p) => reach({ width: 4.72, distance: 10 - (p.z - s.start.z) / 4 }, 16 / 9);
+const tvFrom = (s, p) => reach({ width: 4.72, distance: 10 - (p.z - s.start.z) / 4, side: (p.x - s.start.x) / 4 }, 16 / 9);
 
 test('the view tilts down for low steel up close and stays level otherwise', () => {
   const s = STAGES.find(x => x.id === 'barrel-row');
@@ -182,7 +191,7 @@ test('the view tilts down for low steel up close and stays level otherwise', () 
 for (const s of STAGES) {
   test(`${s.title}: every target fits on screen top to bottom`, () => {
     for (const t of s.targets) {
-      const good = spots(s).filter(p => canSee(s, p, t) && offCenter(s, p, t) < 12);
+      const good = spots(s).filter(p => canSee(s, p, t) && across(s, p, t));
       const n = good.filter(p => fits(s, p, t, tvFrom(s, p))).length;
       assert.ok(n >= 12 && n >= good.length * 0.75, `${t.id} fits from ${n} of ${good.length} spots`);
       // Low steel is why the view tilts, so it must fit from everywhere you can shoot it.
@@ -191,7 +200,7 @@ for (const s of STAGES) {
   });
   test(`${s.title}: every target can be shot, on screen, from a comfortable spot`, () => {
     for (const t of s.targets) {
-      const n = spots(s).filter(p => canSee(s, p, t) && offCenter(s, p, t) < 12).length;
+      const n = spots(s).filter(p => canSee(s, p, t) && across(s, p, t)).length;
       assert.ok(n >= 12, `${t.id} can be shot from only ${n} spots`);
     }
   });
@@ -201,8 +210,9 @@ for (const s of STAGES) {
   });
   test(`${s.title}: you have to move`, () => {
     assert.ok(visibleFrom(s, s.start).length < s.targets.length);
-    const most = Math.max(...spots(s).map(p => s.targets.filter(t => canSee(s, p, t) && offCenter(s, p, t) < 12).length));
-    assert.ok(most < s.targets.length, 'one spot shows everything');
+    // Right up at the screen you see a lot of the stage, so a few spots may show everything.
+    const all = spots(s), easy = all.filter(p => s.targets.every(t => canSee(s, p, t) && across(s, p, t)));
+    assert.ok(easy.length < all.length * 0.1, `${easy.length} of ${all.length} spots show everything`);
   });
   test(`${s.title}: ids are unique, the start is inside the area, and it fits a room`, () => {
     assert.equal(new Set(s.targets.map(t => t.id)).size, s.targets.length);
@@ -217,6 +227,19 @@ for (const s of STAGES) {
     assert.ok(s.brief.start && s.brief.procedure);
     const ids = Object.values(s.brief).join(' ').match(/\b[TSW]\d\b/g) || [];
     for (const id of ids) assert.ok(s.targets.some(t => t.id === id), id);
+  });
+}
+for (const s of STAGES) {
+  test(`${s.title}: the view turns smoothly as you move`, () => {
+    // On screen it also has a top speed, TURN_SPEED in ui.js.
+    for (let z = s.area.z0; z <= s.area.z1; z += 1.5) {
+      let was = null;
+      for (let x = s.area.x0; x <= s.area.x1; x += 0.1) {
+        const h = heading(s, at(x, z), tvFrom(s, at(x, z)));
+        if (was != null) assert.ok(Math.abs(h - was) < 0.12, `turned ${h - was} at ${x.toFixed(1)}, ${z}`);
+        was = h;
+      }
+    }
   });
 }
 test('stage ids are unique', () => assert.equal(new Set(STAGES.map(s => s.id)).size, STAGES.length));

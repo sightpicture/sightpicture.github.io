@@ -7,7 +7,7 @@ import { briefFor } from './brief.js';
 import { cleanStages, isMine, refitPlan } from './custom.js';
 import { renderBuilder } from './builder.js';
 import {
-  wallEnds, visibleFrom, keepInside, reach, lookDown, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roundsFor, roomNeeded, wallBoxes, BARREL_R,
+  wallEnds, visibleFrom, keepInside, reach, heading, spanOf, lookDown, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roundsFor, roomNeeded, wallBoxes, BARREL_R,
 } from './rules.js';
 import { unlock, runDrill, now, voice } from '../timer.js';
 
@@ -15,9 +15,13 @@ const MAX_RUNS = 50;        // kept for each stage
 const AFTER_PAR = 2;        // seconds a run keeps recording past the par
 const WALK_SECONDS = 300;
 const WALK_SPEED = 9;       // stage feet a second with the arrow keys
-const LOOK_MS = 250;        // how quickly the view tilts
-const LOOK_SPEED = 0.35;    // radians a second with R and F
-const HOME_FEET = 2;        // stage feet from the start that counts as on your start spot
+const LOOK_MS = 250;        // how quickly the view turns and tilts
+const LOOK_SPEED = 0.35;    // radians a second with R and F, and twice that with Q and E
+const NEAR_HOME = 2.5;      // real feet from it that mean the camera or the spot has moved a bit
+const STILL = 0.25;         // real feet you can sway and still be standing still
+const TURN_SPEED = 1.5;     // radians a second, the fastest the view turns by itself
+const LOOK_PAST = 0.17;     // radians past the last target you can turn
+const HOME_FEET = 0.6;      // real feet from your start spot that count as on it
 
 const SETUP = {
   size: { label: 'Screen size, corner to corner (inches)', note: 'A TV or any monitor.', min: 10, max: 150, step: 1, start: 65 },
@@ -44,11 +48,23 @@ const sec = n => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 const object = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 function setup() {
   const saved = object(app.store.get('stage-setup', {}));
-  const out = { limit: !!saved.limit, marks: saved.marks !== false, mesh: !!saved.mesh };
+  const out = { limit: !!saved.limit, marks: saved.marks !== false, mesh: !!saved.mesh, turn: saved.turn !== false, wide: saved.wide !== false };
   for (const [k, f] of Object.entries(SETUP)) out[k] = Number.isFinite(saved[k]) && saved[k] >= f.min && saved[k] <= f.max ? saved[k] : f.start;
   return out;
 }
+// How much wider than true size the wide view is drawn. It shows as much as a 65-inch TV does
+// from 10 feet, so it does nothing on a screen that already shows that much.
+const TV = { width: 4.72, distance: 10 }; // feet
+const wideBy = (width, distance) => Math.max(1, TV.width / TV.distance * distance / width);
 const saveSetup = change => app.store.set('stage-setup', { ...setup(), ...change });
+// The camera and your start spot carry over from stage to stage:
+// {on, camera, distance, home: {u, l, turn}}, see track.js.
+const savedCamera = () => object(app.store.get('stage-camera', {}));
+const saveCamera = change => app.store.set('stage-camera', { ...savedCamera(), ...change });
+function savedHome(camera, distance) {
+  const s = savedCamera(), { u, l, turn } = object(s.home);
+  return s.camera === camera && s.distance === distance && [u, l, turn].every(Number.isFinite) && l > 0 ? { u, l, turn } : null;
+}
 // Your own stages can change after you plan them, so their plans are checked against the layout.
 const planFor = stage => (isMine(stage.id) ? refitPlan : cleanPlan)(stage, object(app.store.get('stage-plans', {}))[stage.id]);
 function savePlan(stage, plan) {
@@ -124,6 +140,9 @@ export function renderStage(id) {
       ${Object.entries(SETUP).map(([k, f]) => `<label>${f.label}<input type="number" inputmode="decimal" data-setup="${k}" min="${f.min}" max="${f.max}" step="${f.step}" value="${s[k]}"><small>${f.note}</small></label>`).join('')}
       <label class="check"><input type="checkbox" data-flag="limit" ${s.limit ? 'checked' : ''}> Limit the walkthrough to 5 minutes</label>
       <label class="check"><input type="checkbox" data-flag="marks" ${s.marks ? 'checked' : ''}> Show position numbers on the ground during a run</label>
+      <label class="check"><input type="checkbox" data-flag="turn" ${s.turn ? 'checked' : ''}> Turn the view when I turn my upper body</label>
+      <label class="check"><input type="checkbox" data-flag="wide" ${s.wide ? 'checked' : ''}> Wide view on a small screen</label>
+      <p class="hint" data-wide></p>
       ${stage.walls?.length ? `<label class="check"><input type="checkbox" data-flag="mesh" ${s.mesh ? 'checked' : ''}> See-through orange mesh walls</label>
       <p class="hint">Mesh lets you see what's behind a wall, like at most matches. It still counts as a wall, so you can't shoot through it.</p>` : ''}
       <p class="hint" data-room></p>
@@ -135,14 +154,17 @@ export function renderStage(id) {
   const box = document.getElementById('view');
   drawMap(box.querySelector('.stage-map'), stage, { plan });
   const room = () => {
-    const now = setup(), r = roomNeeded(stage, now.gain), left = now.distance - r.deep;
+    const now = setup(), wider = wideBy(now.size / 12 * 16 / Math.hypot(16, 9), now.distance);
+    box.querySelector('[data-wide]').textContent = wider < 1.05 ? 'Your screen already shows enough of the stage at true size.'
+      : `At true size your screen shows only a thin slice of the stage. The wide view shows as much as a 65-inch TV, with targets at about ${Math.round(100 / wider)}% of their true size.`;
+    const r = roomNeeded(stage, now.gain), left = now.distance - r.deep;
     box.querySelector('[data-room]').textContent = `You'll need clear floor about ${Math.ceil(r.wide)} by ${Math.ceil(r.deep)} feet, side to side by front to back.`
       + (left < 2 ? ' That brings you too close to the screen. Start farther back or raise the stage feet.' : '');
   };
   room();
   box.querySelector('.stage-setup').onchange = e => {
     const f = e.target;
-    if (f.dataset.flag) return saveSetup({ [f.dataset.flag]: f.checked });
+    if (f.dataset.flag) { saveSetup({ [f.dataset.flag]: f.checked }); return; }
     const rule = SETUP[f.dataset.setup], v = Number(f.value);
     if (f.value !== '' && v >= rule.min && v <= rule.max) saveSetup({ [f.dataset.setup]: v });
     else { f.value = setup()[f.dataset.setup]; app.notice(`Use a number from ${rule.min} to ${rule.max}.`, { timeout: 4000 }); }
@@ -234,7 +256,8 @@ async function openStage(stage) {
   let scene = null, tracker = null, raf = 0, last = performance.now(), busy = false;
   let run = null, lastRun = null, peek = null, walkEnds = cfg.limit ? performance.now() + WALK_SECONDS * 1000 : 0;
   let feet = { ...stage.start }, moved = { x: 0, z: 0 }, drag = -1;
-  let down = 0, tilt = 0; // looking down: where the view is now, and what R and F added
+  let down = 0, tilt = 0;   // looking down: where the view is now, and what R and F added
+  let ahead = null, turned = 0; // looking sideways: toward the targets, and what Q and E added
   const keys = new Set();
   const say = text => { const m = q('.st-msg'); if (m.textContent !== text) m.textContent = text; };
   const talk = text => (app.talk() ? voice.say(text) : Promise.resolve());
@@ -274,13 +297,21 @@ async function openStage(stage) {
     if (x || z) moved = { x: feet.x - base.x, z: feet.z - base.z };
   }
   // The screen's real size, from its diagonal and how much of it the page fills.
-  function screenNow() {
+  function widthNow() {
     const full = document.fullscreenElement ? Math.hypot(innerWidth, innerHeight) : Math.max(Math.hypot(screen.width, screen.height), Math.hypot(innerWidth, innerHeight));
+    return cfg.size / 12 * innerWidth / full;
+  }
+  function screenNow() {
     const you = tracker?.ready ? tracker.at : { side: 0, forward: 0 };
     // With the keys, the picture still opens up as you move forward, the way it does on camera.
     const forward = tracker?.ready ? you.forward : (feet.z - stage.start.z) / cfg.gain;
-    return { width: cfg.size / 12 * innerWidth / full, distance: Math.max(1.5, cfg.distance - forward), side: you.side };
+    // The wide view is drawn as if you stood in front of that TV, so moving feels the same too.
+    const at = cfg.wide && smallScreen() > 1 ? TV : { width: widthNow(), distance: cfg.distance };
+    return { width: at.width, distance: Math.max(1.5, at.distance - forward), side: you.side };
   }
+
+  // How much the wide view widens this screen, or 1 if it doesn't need it.
+  const smallScreen = () => wideBy(widthNow(), cfg.distance);
 
   function frame(t) {
     raf = requestAnimationFrame(frame);
@@ -304,9 +335,17 @@ async function openStage(stage) {
     if (!sheet.hidden) return;
     const size = screenNow();
     tilt = Math.max(-0.4, Math.min(0.6, tilt + (keys.has('f') - keys.has('r')) * LOOK_SPEED * dt));
-    const want = Math.max(-0.15, Math.min(0.8, lookDown(stage, feet, reach(size, innerWidth / innerHeight)) + tilt));
-    down += (want - down) * (1 - Math.exp(-dt * 1000 / LOOK_MS));
-    scene.draw(feet, size, t / 1000, down);
+    const view = reach(size, innerWidth / innerHeight), ease = 1 - Math.exp(-dt * 1000 / LOOK_MS);
+    // Toward what you can shoot from here, then as far as you turn yourself, but never far past
+    // the last target on that side. Your own turning is smoothed already, so it shows at once.
+    const to = heading(stage, feet, view), span = spanOf(feet, stage.targets.filter(o => o.z > feet.z)) ?? { lo: to, hi: to };
+    ahead = ahead == null ? to : ahead + Math.max(-1, Math.min(1, (to - ahead) * ease / (TURN_SPEED * dt || 1))) * TURN_SPEED * dt;
+    const lo = Math.min(ahead, span.lo) - LOOK_PAST, hi = Math.max(ahead, span.hi) + LOOK_PAST, body = cfg.turn && tracker?.ready ? tracker.turn : 0;
+    turned = Math.max(lo - ahead, Math.min(hi - ahead, turned + (keys.has('e') - keys.has('q')) * 2 * LOOK_SPEED * dt));
+    const turn = Math.max(lo, Math.min(hi, ahead + body + turned));
+    const want = Math.max(-0.15, Math.min(0.8, lookDown(stage, feet, view, turn) + tilt));
+    down += (want - down) * ease;
+    scene.draw(feet, size, t / 1000, turn, down);
   }
 
   // ----- buttons along the bottom -----
@@ -320,9 +359,11 @@ async function openStage(stage) {
         <button type="button" class="st-btn" data-act="camera">${tracker?.on ? 'Turn off camera' : 'Turn on camera'}</button>
         <button type="button" class="st-btn" data-act="home">${tracker?.on ? 'Set my start spot' : 'Back to the start'}</button>
         ${stage.walls?.length ? `<button type="button" class="st-btn" data-act="walls">${cfg.mesh ? 'Solid walls' : 'Mesh walls'}</button>` : ''}
+        ${smallScreen() > 1.05 ? `<button type="button" class="st-btn" data-act="wide">${cfg.wide ? 'True size' : 'Wide view'}</button>` : ''}
         ${tracker?.log.length ? '<button type="button" class="st-btn" data-act="log">Save tracking log</button>' : ''}
-        <button type="button" class="st-btn" data-act="close">Close</button>`;
-    for (const b of bar.children) b.disabled = busy && b.dataset.act !== 'close';
+        <button type="button" class="st-btn" data-act="close">Close</button>
+        ${cfg.wide && smallScreen() > 1.05 ? `<span class="st-note">Wide view: targets are ${Math.round(100 / smallScreen())}% of true size</span>` : ''}`;
+    for (const b of bar.querySelectorAll('button')) b.disabled = busy && b.dataset.act !== 'close';
   }
   function showSheet(html) {
     sheet.hidden = html == null;
@@ -340,6 +381,7 @@ async function openStage(stage) {
         <div class="st-actions"><button type="button" class="st-btn main" data-act="stage">Back to the stage</button><button type="button" class="st-btn" data-act="plan">Plan</button></div></div>`);
       drawMap(sheet.querySelector('.stage-map'), stage, { plan });
     },
+    wide: () => { cfg.wide = !cfg.wide; saveSetup({ wide: cfg.wide }); showBar(); },
     walls: () => { cfg.mesh = !cfg.mesh; saveSetup({ mesh: cfg.mesh }); scene.showWalls(cfg.mesh); showBar(); },
     stage: () => { showSheet(null); scene.showMarks(plan); say(plan.length ? 'Walk your plan, then start your run.' : ''); },
     here: () => {
@@ -378,7 +420,7 @@ async function openStage(stage) {
 
   // ----- camera -----
   async function toggleCamera() {
-    if (tracker?.on) { tracker.stop(); video.hidden = true; say('Camera off. Move with the arrow keys.'); return showBar(); }
+    if (tracker?.on) { tracker.stop(); video.hidden = true; saveCamera({ on: false }); say('Camera off. Move with the arrow keys.'); return showBar(); }
     if (!navigator.mediaDevices?.getUserMedia) return say('This browser can\'t use a camera here. Move with the arrow keys.');
     busy = true;
     showBar();
@@ -390,7 +432,10 @@ async function openStage(stage) {
       tracker.onEnded = () => { video.hidden = true; say('The camera stopped. Turn it on again, or use the arrow keys.'); showBar(); };
       await tracker.start();
       video.hidden = false;
-      say('Camera on. Press "Set my start spot", then go stand there.');
+      saveCamera({ on: true });
+      const home = savedHome(tracker.camera, cfg.distance);
+      if (home) { tracker.useHome(home, cfg.distance); moved = { x: 0, z: 0 }; }
+      say(home ? 'Camera on, with the start spot from last time. If the camera or the spot has moved, press "Set my start spot".' : 'Camera on. Press "Set my start spot", then go stand there.');
     } catch (e) {
       if (!open) return;
       console.warn('Camera:', e);
@@ -407,9 +452,14 @@ async function openStage(stage) {
     const t = setTimeout(() => { signal?.removeEventListener('abort', stop); ok(); }, ms);
     if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
   });
+  async function setSpot(still) {
+    const ok = await tracker.setHome(cfg.distance, still);
+    if (ok) saveCamera({ camera: tracker.camera, distance: cfg.distance, home: tracker.home });
+    return ok;
+  }
   async function goHome() {
     peek = null;
-    tilt = 0;
+    tilt = turned = 0;
     moved = { x: 0, z: 0 };
     if (!tracker?.on) return say('Back at the start.');
     busy = true;
@@ -419,7 +469,7 @@ async function openStage(stage) {
     for (let i = 8; i && open; i--) { q('.st-count').textContent = i; await wait(1000); }
     if (!open) return;
     q('.st-count').textContent = '';
-    const ok = await tracker.setHome(cfg.distance);
+    const ok = await setSpot();
     if (!open) return;
     busy = false;
     moved = { x: 0, z: 0 };
@@ -532,7 +582,7 @@ async function openStage(stage) {
     if (app.talk()) voice.prime(); // inside the tap, before any await
     mode = 'run';
     walkEnds = 0;
-    tilt = 0;
+    tilt = turned = 0;
     peek = null;
     moved = { x: 0, z: 0 };
     showSheet(null);
@@ -545,9 +595,18 @@ async function openStage(stage) {
       await unlock();
       if (tracker?.ready) {
         say('Go to your start spot. The run starts once you\'re there.');
-        for (let still = 0; still < 10;) {
+        // Standing still a little way off means the camera or the spot has moved since it was
+        // set, so the spot is set again where you stand.
+        let from = null, since = now(), there = null;
+        const began = now();
+        while (there == null || now() - there < 1) {
           await wait(100, ctrl.signal);
-          still = !tracker.ready || (!tracker.lost && Math.hypot(feet.x - stage.start.x, feet.z - stage.start.z) <= HOME_FEET) ? still + 1 : 0;
+          const off = { ...tracker.at }, away = Math.hypot(off.side, off.forward);
+          there = !tracker.ready || (!tracker.lost && away <= HOME_FEET) ? there ?? now() : null;
+          const still = there == null && !tracker.lost && away < NEAR_HOME && from && Math.hypot(off.side - from.side, off.forward - from.forward) < STILL;
+          if (!still) { from = off; since = now(); }
+          else if (now() - since > 2.5) { from = null; await setSpot(true); ctrl.signal.throwIfAborted(); }
+          if (there == null && now() - began > 15) say('Still looking for you on your start spot. If you\'re on it, press Stop, then "Set my start spot".');
         }
       }
       say(stage.string ? `String ${stage.string}. Are you ready?` : 'Are you ready?');
@@ -626,7 +685,7 @@ async function openStage(stage) {
       e.preventDefault();
       if (e.repeat) return;
       if (run) stopRun(); else if (!sheet.querySelector('[data-plan]')) startRun();
-    } else if (/^Arrow/.test(k) || 'wasdrf'.includes(k)) {
+    } else if (/^Arrow/.test(k) || 'wasdrfqe'.includes(k)) {
       if (!sheet.hidden) return;
       e.preventDefault();
       keys.add(k);
@@ -651,4 +710,5 @@ async function openStage(stage) {
   }
   say('Look around with the arrow keys, or turn on the camera to walk it.');
   raf = requestAnimationFrame(frame);
+  if (savedCamera().on) toggleCamera();
 }

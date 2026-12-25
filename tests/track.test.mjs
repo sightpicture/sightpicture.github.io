@@ -1,7 +1,7 @@
 // Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Steady, locate, readBody } from '../js/stages/track.js';
+import { Steady, Turning, shoulderTurn, locate, readBody } from '../js/stages/track.js';
 
 // The same "random" numbers every time, spread like camera noise.
 function noise(seed = 7) {
@@ -65,4 +65,42 @@ test('a body partly out of the picture is not used', () => {
   assert.ok(Math.abs(readBody(p, 1).l - 0.3) < 1e-9);
   p[23] = { x: 0.53, y: 1.04, visibility: 0.9 };
   assert.equal(readBody(p, 1), null);
+});
+
+// Plays shoulder readings into Turning, 25 a second.
+function turnBy(where, seconds, shake = 0.05) {
+  const s = new Turning(), n = noise(3), out = [];
+  for (let i = 0; i < seconds * 50; i++) {
+    const t = i / 50;
+    if (i % 2 === 0) s.read(where(t) + n(shake), t);
+    out.push({ t, at: s.step(0.02) });
+  }
+  return out;
+}
+test('turning to your right reads as positive', () => {
+  const world = [];
+  world[11] = { x: 0.17, z: -0.1 }; // the left shoulder swings toward the camera
+  world[12] = { x: -0.17, z: 0.1 };
+  assert.ok(Math.abs(shoulderTurn(world) - 0.53) < 0.01);
+});
+test('standing square, the view does not turn at all', () => {
+  assert.ok(turnBy(() => 0, 20).every(o => o.at === 0));
+});
+test('turning your shoulders turns the view quickly, and back again', () => {
+  const out = turnBy(t => (t > 2 && t < 5 ? 0.5 : 0), 8);
+  assert.ok(out.find(o => o.at > 0.3).t < 2.4);
+  assert.ok(Math.max(...out.map(o => o.at)) < 0.8);
+  assert.ok(Math.abs(out.at(-1).at) < 0.02);
+});
+test('a step to the side is not a turn, whether you face straight ahead or the screen', () => {
+  const s = new Turning(), n = noise(3), out = [];
+  // Two feet right at 10 feet: the camera sees you from 11 degrees, and reads up to 18.
+  for (let i = 0; i < 150; i++) { s.read((i < 75 ? 0.31 : 0) + n(0.04), i / 25, 0.197); out.push(s.step(0.04)); }
+  assert.ok(Math.max(...out.map(Math.abs)) < 0.06);
+  for (let i = 150; i < 200; i++) { s.read(0.31 + 0.5 + n(0.04), i / 25, 0.197); s.step(0.04); }
+  assert.ok(s.at > 0.4, 'turning there still works');
+});
+test('starting with your back to the screen leaves the view alone', () => {
+  const out = turnBy(t => (t < 3 ? 3.0 : Math.max(0, 3 - (t - 3) * 6)), 6);
+  assert.ok(Math.max(...out.map(o => Math.abs(o.at))) < 0.1);
 });

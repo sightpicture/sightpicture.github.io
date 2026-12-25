@@ -1,7 +1,7 @@
 // Draws a stage in 3D. The screen is treated as a window onto the range: its real size and
 // your real distance from it set the view, so every target looks as big as it would there.
 import * as T from '../../vendor/three/three.min.js';
-import { EYE, BELOW_EYES, SWING, BARREL_R, BARREL_H, isSteel, cardHeight, wallBoxes, wallEnds, facing, WALL_HEIGHT, WALL_DEPTH } from './rules.js';
+import { EYE, BELOW_EYES, SWING, BARREL_R, BARREL_H, isSteel, cardHeight, wallBoxes, wallEnds, WALL_HEIGHT, WALL_DEPTH } from './rules.js';
 import { CARD, CM, COVERS, POPPERS } from './targets.js';
 
 const NEAR = 0.2;
@@ -160,8 +160,8 @@ export function createScene(canvas) {
   }
 
   // pos: where you are on the stage. screen: {width (feet), distance (feet), side (feet right of center)}.
-  // down: how far you're looking down, in radians.
-  function draw(pos, screen, seconds, down = 0) {
+  // turn and down: which way you're looking, in radians.
+  function draw(pos, screen, seconds, turn, down = 0) {
     const w = innerWidth, h = innerHeight, ratio = renderer.getPixelRatio();
     if (canvas.width !== Math.floor(w * ratio) || canvas.height !== Math.floor(h * ratio)) renderer.setSize(w, h, false);
     const W = screen.width, H = W * h / w, k = NEAR / screen.distance;
@@ -169,7 +169,7 @@ export function createScene(canvas) {
     camera.projectionMatrix.makePerspective((-W / 2 - screen.side) * k, (W / 2 - screen.side) * k, (H / 2 - low) * k, (-H / 2 - low) * k, NEAR, 200);
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     camera.position.set(pos.x, EYE, -pos.z);
-    camera.rotation.set(-down, -facing(stage, pos), 0, 'YXZ');
+    camera.rotation.set(-down, -turn, 0, 'YXZ');
     for (const s of swingers) s.g.rotation.z = s.lean * Math.sin(seconds * 2 * Math.PI / SWING.seconds);
     renderer.render(scene, camera);
   }

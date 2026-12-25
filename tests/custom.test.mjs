@@ -63,7 +63,9 @@ test('each problem in a layout gets its own warning', () => {
   assert.equal(warn({ targets: [paper('T1', 0, 24)] }), '');
   assert.match(warn({ targets: [paper('T1', 0, 24, { noshoots: [{ x: 0, y: 0 }] })] }), /^T1 has too little A-zone/);
   assert.match(warn({ targets: [paper('T1', 0, 24), paper('T2', 3, 24)], walls: [{ x: 0, z: 20, w: 40 }] }), /^T1 and T2 can't be shot from anywhere/);
-  assert.match(warn({ targets: [paper('T1', 0, 24), paper('T2', 22, 5)] }), /T2 is too far to the side/);
+  assert.equal(warn({ targets: [paper('T1', 0, 24), paper('T2', 22, 5)] }), '', 'the view turns to it');
+  // Only visible from the right of the area, where the view turns to the target on the right.
+  assert.match(warn({ targets: [paper('T1', 14, 18), paper('T2', -14, 18)], walls: [{ x: -8, z: 10, w: 8 }] }), /^T2 is too far to the side/);
   assert.match(warn({ targets: [paper('T1', 0, 24)], barrels: [[0, 5]] }), /inside the shooting area/);
   assert.match(warn({ targets: [paper('T1', 0, 24)], walls: [{ x: 9, z: 5, w: 6 }] }), /inside the shooting area/);
   assert.equal(warn({ targets: [paper('T1', 0, 24)], walls: [{ x: 9, z: 5, w: 6, turn: 90 }] }), '');
