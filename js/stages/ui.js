@@ -2,9 +2,10 @@
 // walkthrough, plan, run and review. app.js loads this file the first time it's needed
 // and passes in `app`: saved data, settings and helpers it shares with the drills.
 import { STAGES } from './stages.js';
+import { CLASSIFIERS } from './classifiers.js';
 import { briefFor } from './brief.js';
 import {
-  visibleFrom, keepInside, reach, lookDown, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roomNeeded, wallBoxes, BARREL_R,
+  visibleFrom, keepInside, reach, lookDown, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roundsFor, roomNeeded, wallBoxes, BARREL_R,
 } from './rules.js';
 import { unlock, runDrill, now, voice } from '../timer.js';
 
@@ -27,7 +28,10 @@ let app = null;
 export const init = a => { app = a; };
 
 // The list's sections, in order.
-const groups = () => [{ title: '', stages: STAGES }];
+const groups = () => [
+  { title: '', stages: STAGES },
+  { title: 'USPSA classifiers', note: 'Laid out from USPSA\'s official stage sheets, for practice. This app isn\'t made or endorsed by USPSA, and runs here don\'t count toward a classification.', stages: CLASSIFIERS },
+];
 const stageById = id => groups().flatMap(g => g.stages).find(s => s.id === id);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const sec = n => (Number.isInteger(n) ? String(n) : n.toFixed(1));
@@ -52,6 +56,8 @@ function runsFor(stage) {
 function saveRun(stage, run) {
   app.store.set('stage-runs', { ...object(app.store.get('stage-runs', {})), [stage.id]: [run, ...runsFor(stage)].slice(0, MAX_RUNS) });
 }
+// A classifier shot in strings is a stage for each string. These are all of them, in order.
+const stringsOf = stage => (stage.whole ? groups().flatMap(g => g.stages).filter(s => s.whole === stage.whole) : [stage]);
 const bestPar = stage => runsFor(stage).filter(r => r.clean).reduce((b, r) => Math.min(b, r.par), Infinity);
 function parFor(stage) {
   const p = object(app.store.get('stage-pars', {}))[`${stage.id}:${app.cls()}`];
@@ -73,16 +79,16 @@ export function renderStages() {
     <h2 class="title">Stages</h2>
     <p class="lede">Walk a stage on your TV or monitor, make a plan, then shoot your plan on the beep.</p>
     ${tooSmall()}
-    ${groups().filter(g => g.stages.length).map(g => `${g.title ? `<h3 class="group-name">${g.title}</h3>` : ''}<ul class="rows">${g.stages.map(s => {
-      const best = bestPar(s);
+    ${groups().filter(g => g.stages.length).map(g => `${g.title ? `<h3 class="group-name">${g.title}</h3>` : ''}${g.note ? `<p class="hint">${g.note}</p>` : ''}<ul class="rows">${g.stages.filter(s => !(s.string > 1)).map(s => {
+      const best = stringsOf(s).reduce((n, x) => n + bestPar(x), 0), whole = s.whole ?? s;
       return `<li><a class="row" href="#/stage/${s.id}">
-        <span class="row-main"><span class="row-title">${app.esc(s.title)}</span><span class="row-sub">${plural(stageRounds(s), 'round')}, ${plural(s.targets.length, 'target')}</span></span>
+        <span class="row-main"><span class="row-title">${app.esc(s.title)}</span><span class="row-sub">${plural(stageRounds(whole), 'round')}, ${plural(s.targets.length, 'target')}${s.strings ? `, ${s.strings} strings` : ''}</span></span>
         <span class="row-count">${best < Infinity ? `Best clean par<br><strong>${sec(best)}s</strong>` : 'Not shot clean yet'}</span></a></li>`;
     }).join('')}</ul>`).join('')}`);
 }
 
 // ---------- one stage's page ----------
-const briefHtml = stage => `<dl class="brief">${briefFor(stage).map(p => `<div><dt>${p.name}</dt><dd>${app.esc(p.text)}</dd></div>`).join('')}</dl>`;
+const briefHtml = stage => `<dl class="brief">${briefFor(stage.whole ?? stage).map(p => `<div><dt>${p.name}</dt><dd>${app.esc(p.text)}</dd></div>`).join('')}</dl>`;
 export function renderStage(id) {
   const stage = stageById(id);
   if (!stage) return app.notFound('That stage isn\'t in the list.', '#/stages', 'Stages');
@@ -90,13 +96,16 @@ export function renderStage(id) {
   app.view(`
     <a class="back" href="#/stages">‹ Stages</a>
     <h2 class="title">${app.esc(stage.title)}</h2>
-    <p class="lede">${app.esc(stage.about)}</p>
+    <p class="lede">${app.esc((stage.whole ?? stage).about)}</p>
     ${tooSmall()}
+    ${stage.strings ? `<nav class="strings" aria-label="Strings">${stringsOf(stage).map(s => `<a href="#/stage/${s.id}"${s === stage ? ' aria-current="page"' : ''}>String ${s.string}</a>`).join('')}</nav>
+    <p class="hint">${app.esc(stage.about)} Each string has its own plan, par and runs.</p>` : ''}
     <svg class="stage-map small" role="img" aria-label="The stage from above"></svg>
     <p class="map-key"><span class="k-cover"></span> Hard cover <span class="k-noshoot"></span> No-shoot in front</p>
-    <p class="hint">${plural(stageRounds(stage), 'round')}, ${plural(stage.targets.length, 'target')}. ${plan.length ? `Your plan: ${plural(plan.length, 'position')}.` : 'No plan yet. You make one on the stage.'}</p>
+    <p class="hint">${plural(stageRounds(stage), 'round')}, ${plural(stage.targets.filter(roundsFor).length, 'target')}. ${plan.length ? `Your plan: ${plural(plan.length, 'position')}.` : 'No plan yet. You make one on the stage.'}</p>
     <h3 class="group-name">Stage brief</h3>
     ${briefHtml(stage)}
+    ${stage.source ? `<p class="hint">Written for this app from classifier ${stage.source.number}. <a href="${stage.source.url}" target="_blank" rel="noopener">Official USPSA stage sheet (PDF)</a></p>` : ''}
     <h3 class="group-name">Par time</h3>
     <div class="par">
       <button type="button" class="adj" data-par="-0.5" aria-label="Lower par by half a second">−0.5</button>
@@ -120,7 +129,7 @@ export function renderStage(id) {
   drawMap(box.querySelector('.stage-map'), stage, { plan });
   const room = () => {
     const now = setup(), r = roomNeeded(stage, now.gain), left = now.distance - r.deep;
-    box.querySelector('[data-room]').textContent = `You'll need clear floor about ${Math.ceil(r.wide)} feet wide and ${Math.ceil(r.deep)} feet deep.`
+    box.querySelector('[data-room]').textContent = `You'll need clear floor about ${Math.ceil(r.wide)} by ${Math.ceil(r.deep)} feet, side to side by front to back.`
       + (left < 2 ? ' That brings you too close to the screen. Start farther back or raise the stage feet.' : '');
   };
   room();
@@ -167,7 +176,7 @@ function drawMap(svg, stage, { plan = [], chosen = -1, path = null }) {
     <text class="m-label" x="${stage.start.x}" y="${-stage.start.z + 1.9}">START</text>
     ${stage.targets.map(t => {
       const n = owner(t.id);
-      return `<g class="m-target${n >= 0 ? ' on' : ''}" data-target="${t.id}"><circle cx="${t.x}" cy="${-t.z}" r="1.05"/><text x="${t.x}" y="${-t.z}">${t.id}</text>
+      return `<g class="m-target${n >= 0 ? ' on' : ''}${roundsFor(t) ? '' : ' idle'}" data-target="${t.id}"><circle cx="${t.x}" cy="${-t.z}" r="1.05"/><text x="${t.x}" y="${-t.z}">${t.id}</text>
         ${t.cover ? `<circle class="m-cover" cx="${t.x + 0.95}" cy="${-t.z - 0.85}" r="0.42"/>` : ''}${t.noshoots ? `<circle class="m-noshoot" cx="${t.x - 0.95}" cy="${-t.z - 0.85}" r="0.42"/>` : ''}</g>`;
     }).join('')}
     ${(stage.noshoots || []).map(n => `<circle class="m-noshoot" cx="${n.x}" cy="${-n.z}" r="0.7"/>`).join('')}
@@ -416,12 +425,12 @@ async function openStage(stage) {
     const counts = roundCount(stage, plan, cfg.mag), missing = uncovered(stage, plan), reloads = counts.filter(c => c.reload).length;
     const sees = plan[chosen] ? visibleFrom(stage, plan[chosen]) : [];
     return `
-      <h2 class="title">Plan ${app.esc(stage.title)}</h2>
+      <h2 class="title">Plan ${app.esc(stage.title)}${stage.string ? `, string ${stage.string}` : ''}</h2>
       <p class="hint">${plan.length ? 'Drag a position to move it. Tap its targets in the order you\'ll shoot them.' : 'Click inside the red box to place your first position. Each one picks up the targets you can see from there.'}</p>
       <ol class="st-list">${plan.map((p, i) => `
         <li class="${i === chosen ? 'on' : ''}">
           <button type="button" class="st-pick" data-choose="${i}" aria-pressed="${i === chosen}"><b>Position ${i + 1}</b> ${p.targets.join(', ') || 'no targets'}</button>
-          <p class="hint">${plural(counts[i].need, 'round')}${counts[i].reload ? ', <strong class="st-reload">reload on the way in</strong>' : ''}${counts[i].short ? ', <strong class="st-warn">more than one mag</strong>' : ''}</p>
+          <p class="hint">${plural(counts[i].need, 'round')}${counts[i].reload ? ', <strong class="st-reload">reload on the way in</strong>' : ''}${stage.passes > 1 && counts[i].need ? ', <strong class="st-reload">mandatory reload halfway</strong>' : ''}${counts[i].short ? ', <strong class="st-warn">more than one mag</strong>' : ''}</p>
           ${i === chosen ? `<div class="st-chips">${stage.targets.filter(t => sees.includes(t.id) || p.targets.includes(t.id)).map(t => {
             const n = p.targets.indexOf(t.id);
             return `<button type="button" data-toggle="${t.id}" aria-pressed="${n >= 0}">${t.id}${n >= 0 ? `<sup>${n + 1}</sup>` : ''}</button>`;
@@ -516,7 +525,7 @@ async function openStage(stage) {
           still = !tracker.ready || (!tracker.lost && Math.hypot(feet.x - stage.start.x, feet.z - stage.start.z) <= HOME_FEET) ? still + 1 : 0;
         }
       }
-      say('Are you ready?');
+      say(stage.string ? `String ${stage.string}. Are you ready?` : 'Are you ready?');
       await runDrill({
         getPars: () => [par], delay: app.delayRange(), reps: 1, rest: 0, beep: app.beepOpts(), signal: ctrl.signal,
         onPhase: p => {

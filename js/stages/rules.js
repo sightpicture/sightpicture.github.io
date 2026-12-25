@@ -18,14 +18,18 @@
 //                          middle). turn is in degrees, around the wall's own middle: a positive
 //                          turn takes its right end downrange. 90 runs straight downrange
 //   barrels [[x, z]]
-//   targets [{id, type, x, z, y, turn, cover, noshoots, shots, only}]
+//   passes                 how many times you shoot the targets, with a mandatory reload each time
+//                          between, 1 unless given. shots is still the total for all of them
+//   targets [{id, type, x, z, y, turn, cover, noshoots, shots, only, side}]
 //     type: 'paper', 'swinger' (paper that swings), 'steel' (mini popper) or 'popper' (full size)
 //     y: height of a paper target's shoulders, 5 feet unless given
 //     turn: degrees the target is turned away from facing straight uprange
 //     cover: hard cover, one of COVERS in targets.js
 //     noshoots [{x, y, flip}]: no-shoots hung in front, offset in centimeters
-//     shots: rounds it needs, 2 for paper and 1 for steel unless given
+//     shots: rounds it needs, 2 for paper and 1 for steel unless given. 0 is a target that
+//       stands there but isn't part of this stage
 //     only: the id of the one box you may shoot it from
+//     side: 'left' or 'right', the only side of the center line you may shoot it from
 //   noshoots [{x, z, y, turn}]  no-shoots standing on their own
 
 import { CARD, CM, POPPERS, openPoints, enoughOpen } from './targets.js';
@@ -124,6 +128,7 @@ export function boxAt(stage, p) {
 // May you shoot this target from here? You must see it, from inside a box if the stage has any,
 // and from the right one if the target names it.
 export function canShoot(stage, from, t) {
+  if (!roundsFor(t) || (t.side && (t.side === 'left') !== from.x < 0)) return false;
   if (stage.boxes?.length) {
     const b = boxAt(stage, from);
     if (!b || (t.only && t.only !== b.id)) return false;
@@ -166,19 +171,20 @@ export function lookDown(stage, p, view) {
 
 // ---------- plans: [{x, z, targets: [id], reload}] ----------
 
-export const uncovered = (stage, plan) => stage.targets.map(t => t.id).filter(id => !plan.some(p => p.targets.includes(id)));
+export const uncovered = (stage, plan) => stage.targets.filter(roundsFor).map(t => t.id).filter(id => !plan.some(p => p.targets.includes(id)));
 
 // For each position: rounds needed, whether you reload on the way in (because you chose to,
 // or because what's left won't cover it), and whether one mag can't cover it at all.
+// With passes, each one gets its own mag.
 export function roundCount(stage, plan, mag) {
   let left = mag;
   return plan.map(p => {
     const need = p.targets.reduce((n, id) => n + roundsFor(targetById(stage, id)), 0);
-    const must = need > left;
+    const pass = need / (stage.passes ?? 1), must = pass > left;
     const reload = must || !!p.reload;
     if (reload) left = mag;
-    const short = need > left;
-    left = Math.max(0, left - need);
+    const short = pass > left;
+    left = Math.max(0, (pass < need ? mag : left) - pass);
     return { need, must, reload, short, left };
   });
 }

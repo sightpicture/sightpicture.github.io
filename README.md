@@ -25,7 +25,7 @@ which checks that every target can be seen from somewhere you can stand.
 | `js/drills.js` | Reads DRILLS.md; par and delay rules |
 | `js/timer.js` | Beep timing, scheduled on the audio clock so pars are exact |
 | `js/app.js` | Screens, saved pars and settings |
-| `js/stages/` | The Stages tab. `stages.js` holds the stages, `targets.js` the rulebook target shapes, `rules.js` the stage format, line of sight, reloads and plan checks, `brief.js` the written stage brief, `scene.js` the 3D view, `track.js` the camera, `ui.js` the screens |
+| `js/stages/` | The Stages tab. `stages.js` holds the stages, `classifiers.js` the USPSA classifiers, `targets.js` the rulebook target shapes, `rules.js` the stage format, line of sight, reloads and plan checks, `brief.js` the written stage brief, `scene.js` the 3D view, `track.js` the camera, `ui.js` the screens |
 | `stages.css` | Styles for the Stages tab |
 | `vendor/` | Libraries for the Stages tab, downloaded only when used |
 | `tests/` | Checks for the stage rules and layouts: `node --test` |

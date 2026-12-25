@@ -80,5 +80,9 @@ label.check input { width: 22px; height: 22px; flex: none; accent-color: var(--a
   .st-sheet .stage-map { height: 55dvh; }
   .st-side { height: auto; overflow: visible; }
 }
+.strings { display: flex; gap: 8px; margin: 12px 0; }
+.strings a { flex: 1; display: grid; place-items: center; min-height: 44px; border: 2px solid var(--edge); border-radius: 4px; color: var(--ink); font-weight: 700; text-decoration: none; }
+.strings a[aria-current] { background: var(--paster); color: var(--tape); border-color: var(--paster); }
+.stage-map .idle { opacity: .4; }
 /* Five tabs on the narrowest phones. */
 @media (max-width: 350px) { .tabs a { padding: 0 3px; font-size: .92rem; } }

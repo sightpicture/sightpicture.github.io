@@ -35,6 +35,8 @@ export const COVERS = {
   bottom: { name: 'Below the A-zone', shapes: [rect(-23, 48, 23, 76)] },
   slopeLeft: { name: 'Shallow slash, lower left', shapes: [[[-23, 20], [-22.5, 20], [15, 75], [15, 76], [-23, 76]]] },
   slopeRight: { name: 'Shallow slash, lower right', shapes: [[[23, 20], [22.5, 20], [-15, 75], [-15, 76], [23, 76]]] },
+  steepLeft: { name: 'Steep slash, lower left', shapes: [[[-23, 15], [-17.5, 15], [22.5, 60], [23, 76], [-23, 76]]] },
+  steepRight: { name: 'Steep slash, lower right', shapes: [[[23, 15], [17.5, 15], [-22.5, 60], [-23, 76], [23, 76]]] },
   sides: { name: 'Both sides', shapes: [rect(-23, -1, -7.5, 76), rect(7.5, -1, 23, 76)] },
   headOnly: { name: 'Head only', shapes: [rect(-23, 15, 23, 76)] },
 };
