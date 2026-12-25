@@ -4,8 +4,10 @@
 import { STAGES } from './stages.js';
 import { CLASSIFIERS } from './classifiers.js';
 import { briefFor } from './brief.js';
+import { cleanStages, isMine, refitPlan } from './custom.js';
+import { renderBuilder } from './builder.js';
 import {
-  visibleFrom, keepInside, reach, lookDown, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roundsFor, roomNeeded, wallBoxes, BARREL_R,
+  wallEnds, visibleFrom, keepInside, reach, lookDown, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roundsFor, roomNeeded, wallBoxes, BARREL_R,
 } from './rules.js';
 import { unlock, runDrill, now, voice } from '../timer.js';
 
@@ -28,8 +30,10 @@ let app = null;
 export const init = a => { app = a; };
 
 // The list's sections, in order.
+const mine = () => cleanStages(app.store.get('my-stages', []));
 const groups = () => [
-  { title: '', stages: STAGES },
+  { title: 'My stages', stages: mine(), action: '<a class="small-btn" href="#/stage-edit/new">New stage</a>', empty: 'Build your own stage, or open any stage below and copy it to change it.' },
+  { title: 'Built-in stages', stages: STAGES },
   { title: 'USPSA classifiers', note: 'Laid out from USPSA\'s official stage sheets, for practice. This app isn\'t made or endorsed by USPSA, and runs here don\'t count toward a classification.', stages: CLASSIFIERS },
 ];
 const stageById = id => groups().flatMap(g => g.stages).find(s => s.id === id);
@@ -45,7 +49,8 @@ function setup() {
   return out;
 }
 const saveSetup = change => app.store.set('stage-setup', { ...setup(), ...change });
-const planFor = stage => cleanPlan(stage, object(app.store.get('stage-plans', {}))[stage.id]);
+// Your own stages can change after you plan them, so their plans are checked against the layout.
+const planFor = stage => (isMine(stage.id) ? refitPlan : cleanPlan)(stage, object(app.store.get('stage-plans', {}))[stage.id]);
 function savePlan(stage, plan) {
   app.store.set('stage-plans', { ...object(app.store.get('stage-plans', {})), [stage.id]: plan });
 }
@@ -79,7 +84,7 @@ export function renderStages() {
     <h2 class="title">Stages</h2>
     <p class="lede">Walk a stage on your TV or monitor, make a plan, then shoot your plan on the beep.</p>
     ${tooSmall()}
-    ${groups().filter(g => g.stages.length).map(g => `${g.title ? `<h3 class="group-name">${g.title}</h3>` : ''}${g.note ? `<p class="hint">${g.note}</p>` : ''}<ul class="rows">${g.stages.filter(s => !(s.string > 1)).map(s => {
+    ${groups().filter(g => g.stages.length || g.empty).map(g => `<div class="group-head"><h3 class="group-name">${g.title}</h3>${g.action || ''}</div>${g.note ? `<p class="hint">${g.note}</p>` : ''}${g.stages.length ? '' : `<p class="hint empty">${g.empty}</p>`}<ul class="rows">${g.stages.filter(s => !(s.string > 1)).map(s => {
       const best = stringsOf(s).reduce((n, x) => n + bestPar(x), 0), whole = s.whole ?? s;
       return `<li><a class="row" href="#/stage/${s.id}">
         <span class="row-main"><span class="row-title">${app.esc(s.title)}</span><span class="row-sub">${plural(stageRounds(whole), 'round')}, ${plural(s.targets.length, 'target')}${s.strings ? `, ${s.strings} strings` : ''}</span></span>
@@ -103,6 +108,8 @@ export function renderStage(id) {
     <svg class="stage-map small" role="img" aria-label="The stage from above"></svg>
     <p class="map-key"><span class="k-cover"></span> Hard cover <span class="k-noshoot"></span> No-shoot in front</p>
     <p class="hint">${plural(stageRounds(stage), 'round')}, ${plural(stage.targets.filter(roundsFor).length, 'target')}. ${plan.length ? `Your plan: ${plural(plan.length, 'position')}.` : 'No plan yet. You make one on the stage.'}</p>
+    <p class="actions b-item-actions">${isMine(stage.id) ? `<a class="small-btn" href="#/stage-edit/${stage.id}">Edit stage</a>` : ''}
+      <a class="small-btn" href="#/stage-edit/new/${stage.id}">Copy it to change it</a></p>
     <h3 class="group-name">Stage brief</h3>
     ${briefHtml(stage)}
     ${stage.source ? `<p class="hint">Written for this app from classifier ${stage.source.number}. <a href="${stage.source.url}" target="_blank" rel="noopener">Official USPSA stage sheet (PDF)</a></p>` : ''}
@@ -150,12 +157,30 @@ export function renderStage(id) {
   };
 }
 
+// ---------- build or change your own stage ----------
+export function renderStageEdit(id, fromId) {
+  const own = id === 'new' ? null : mine().find(s => s.id === id), from = id === 'new' && fromId ? stageById(fromId) : null;
+  if ((id !== 'new' && !own) || (fromId && !from)) return app.notFound('That stage isn\'t in the list.', '#/stages', 'Stages');
+  renderBuilder(app, {
+    key: from ? `new/${from.id}` : id, own, from, setup, open: openStage,
+    back: own || from ? `#/stage/${(own || from).id}` : '#/stages',
+    save: stage => app.store.set('my-stages', own ? mine().map(s => (s.id === stage.id ? stage : s)) : [stage, ...mine()]),
+    remove: () => {
+      app.store.set('my-stages', mine().filter(s => s.id !== own.id));
+      for (const k of ['stage-plans', 'stage-runs', 'stage-pars']) {
+        app.store.set(k, Object.fromEntries(Object.entries(object(app.store.get(k, {}))).filter(([at]) => at.split(':')[0] !== own.id)));
+      }
+    },
+  });
+}
+
 // ---------- the map ----------
 // path: how you moved on a run. chosen: the position being worked on.
 function drawMap(svg, stage, { plan = [], chosen = -1, path = null }) {
-  const a = stage.area, far = Math.max(...stage.targets.map(t => t.z)) + 3;
-  const wide = Math.max(-a.x0, a.x1, ...stage.targets.map(t => Math.abs(t.x) + 2)) + 2;
-  svg.setAttribute('viewBox', `${-wide} ${-far} ${wide * 2} ${far + 3.5}`);
+  const a = stage.area, things = [...stage.targets, ...(stage.noshoots || []), ...(stage.barrels || []).map(([x, z]) => ({ x, z })), ...(stage.walls || []).flatMap(wallEnds)];
+  const far = Math.max(a.z1, ...things.map(o => o.z)) + 3, near = Math.min(0, a.z0);
+  const wide = Math.max(-a.x0, a.x1, ...things.map(o => Math.abs(o.x) + 1.5)) + 2;
+  svg.setAttribute('viewBox', `${-wide} ${-far} ${wide * 2} ${far - near + 3.5}`);
   const at = (x, z) => `${x.toFixed(2)},${(-z).toFixed(2)}`;
   const line = (points, cls) => `<polyline class="${cls}" points="${points.map(p => at(p.x, p.z)).join(' ')}"/>`;
   const me = plan[chosen], sees = me ? visibleFrom(stage, me) : [];
@@ -259,7 +284,7 @@ async function openStage(stage) {
 
   function frame(t) {
     raf = requestAnimationFrame(frame);
-    const dt = Math.min(0.1, (t - last) / 1000);
+    const dt = Math.min(0.25, (t - last) / 1000); // a slow frame, but not a tab you left
     last = t;
     tracker?.step(dt);
     locate(dt);

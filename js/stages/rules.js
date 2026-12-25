@@ -64,6 +64,12 @@ export function wallBoxes(w) {
   ];
 }
 
+// Where a wall's two ends stand, turned as it is.
+export function wallEnds(w) {
+  const a = (w.turn || 0) * Math.PI / 180, x = Math.cos(a) * w.w / 2, z = Math.sin(a) * w.w / 2;
+  return [{ x: w.x - x, z: w.z - z }, { x: w.x + x, z: w.z + z }];
+}
+
 // A spot seen from a wall that's turned: rotated back around the wall's middle, so the wall's
 // boxes can be checked as if it stood square to the range.
 function square(w, p) {
@@ -125,10 +131,11 @@ export function boxAt(stage, p) {
   const m = stage.lean ?? 0;
   return (stage.boxes || []).find(b => p.x >= b.x0 - m && p.x <= b.x1 + m && p.z >= b.z0 - m && p.z <= b.z1 + m);
 }
-// May you shoot this target from here? You must see it, from inside a box if the stage has any,
-// and from the right one if the target names it.
+// May you shoot this target from here? It must be downrange of you, so you never turn past the
+// 180. You must see it, from inside a box if the stage has any, and from the right one if the
+// target names it.
 export function canShoot(stage, from, t) {
-  if (!roundsFor(t) || (t.side && (t.side === 'left') !== from.x < 0)) return false;
+  if (t.z <= from.z || !roundsFor(t) || (t.side && (t.side === 'left') !== from.x < 0)) return false;
   if (stage.boxes?.length) {
     const b = boxAt(stage, from);
     if (!b || (t.only && t.only !== b.id)) return false;
@@ -211,13 +218,24 @@ export function cleanPlan(stage, saved) {
   }));
 }
 
+// How far p is from the straight line between a and b.
+function offLine(p, a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z, long = dx * dx + dz * dz;
+  const k = long ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / long)) : 0;
+  return Math.hypot(a.x + dx * k - p.x, a.z + dz * k - p.z);
+}
+
 // When you got to each position, in plan order. path is [{x, z, t}] with t in seconds.
-// null means you never got there after the position before it.
+// null means you never got there after the position before it. Positions close together, like
+// the two sides of a barricade, have to be reached more closely.
 export function arrivals(plan, path) {
   let from = 0;
-  return plan.map(p => {
+  return plan.map((p, n) => {
+    const gaps = [plan[n - 1], plan[n + 1]].filter(Boolean).map(o => Math.hypot(o.x - p.x, o.z - p.z) * 0.4);
+    const near = Math.max(0.75, Math.min(AT_POSITION, ...gaps));
     for (let i = from; i < path.length; i++) {
-      if (Math.hypot(path[i].x - p.x, path[i].z - p.z) <= AT_POSITION) { from = i; return path[i].t; }
+      // On a slow computer you can pass right through a position between two frames.
+      if (offLine(p, path[i > from ? i - 1 : i], path[i]) <= near) { from = i; return path[i].t; }
     }
     return null;
   });

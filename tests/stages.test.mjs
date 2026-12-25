@@ -59,6 +59,10 @@ test('with shooting boxes, you can only shoot from inside one, and from the righ
   assert.deepEqual(visibleFrom(s, at(-4.5, 1)), []);
   assert.deepEqual(visibleFrom({ ...s, lean: 0.7 }, at(-4.5, 1)), ['T1']);
 });
+test('you can\'t shoot a target that is beside or behind you', () => {
+  const s = { ...range, walls: [], barrels: [], targets: [{ id: 'T1', type: 'paper', x: 5, z: 4 }] };
+  assert.deepEqual([visibleFrom(s, at(0, 0)), visibleFrom(s, at(0, 4)), visibleFrom(s, at(0, 8))], [['T1'], [], []]);
+});
 test('follow turns the view toward the targets ahead of you', () => {
   assert.ok(facing({ focus: 30 }, at(5, 0)) < 0);
   assert.equal(facing({ focus: 30, follow: 1 }, at(5, 0)), 0);
@@ -112,6 +116,14 @@ test('a position you skipped is null and later ones still count', () => {
   assert.deepEqual(arrivals([at(0, 0), at(0, 10), at(8, 0)], path), [0, null, 2]);
 });
 
+test('positions close together each have to be reached', () => {
+  const plan = [at(-1.9, 1), at(1.9, 1)], path = [0, 0.2, 0, -0.2].map((x, t) => ({ x, z: 1, t }));
+  assert.deepEqual(arrivals(plan, path), [null, null]);
+  assert.deepEqual(arrivals(plan, [{ x: 0, z: 1, t: 0 }, { x: -1, z: 1, t: 1 }, { x: 1, z: 1, t: 2 }]), [1, 2]);
+});
+test('a position you pass between two slow frames still counts', () => {
+  assert.deepEqual(arrivals([at(0, 0), at(10, 0)], [{ x: 0, z: 0, t: 0 }, { x: 5, z: 0, t: 1 }, { x: 15, z: 0, t: 2 }]), [0, 2]);
+});
 test('a damaged saved plan is patched up', () => {
   assert.deepEqual(cleanPlan(range, 'junk'), []);
   assert.deepEqual(cleanPlan(range, [null, { x: 99, z: 1, targets: ['A', 'gone', 'A'] }, { x: 1, z: 1, targets: ['A'] }]),

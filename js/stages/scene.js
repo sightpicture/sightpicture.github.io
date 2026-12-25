@@ -1,7 +1,7 @@
 // Draws a stage in 3D. The screen is treated as a window onto the range: its real size and
 // your real distance from it set the view, so every target looks as big as it would there.
 import * as T from '../../vendor/three/three.min.js';
-import { EYE, BELOW_EYES, SWING, BARREL_R, BARREL_H, isSteel, cardHeight, wallBoxes, facing, WALL_HEIGHT, WALL_DEPTH } from './rules.js';
+import { EYE, BELOW_EYES, SWING, BARREL_R, BARREL_H, isSteel, cardHeight, wallBoxes, wallEnds, facing, WALL_HEIGHT, WALL_DEPTH } from './rules.js';
 import { CARD, CM, COVERS, POPPERS } from './targets.js';
 
 const NEAR = 0.2;
@@ -76,11 +76,12 @@ export function createScene(canvas) {
     Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, far: 130 });
     scene.add(sun, sun.target);
 
-    // Ground and berms, set back behind the farthest target.
-    const back = Math.max(...stage.targets.map(t => t.z)) + 9;
+    // Ground and berms, set back behind everything on the stage.
+    const things = [...stage.targets, ...(stage.noshoots || []), ...(stage.barrels || []).map(([x, z]) => ({ x, z })), ...(stage.walls || []).flatMap(wallEnds)];
+    const back = Math.max(stage.area.z1, ...things.map(o => o.z)) + 9, side = Math.max(24, stage.area.x1, -stage.area.x0, ...things.map(o => Math.abs(o.x))) + 2;
     add(new T.PlaneGeometry(160, 160), '#a89470', 0, 0, 30).rotation.x = -Math.PI / 2;
     add(new T.BoxGeometry(120, 16, 4), '#8b7750', 0, 8, back + 2);
-    for (const side of [-1, 1]) add(new T.BoxGeometry(4, 12, back + 14), '#8b7750', side * 26, 6, back / 2 - 5);
+    for (const e of [-1, 1]) add(new T.BoxGeometry(4, 12, back + 14), '#8b7750', e * side, 6, back / 2 - 5);
 
     // Fault lines. The area is where your eyes can go, so its lines sit half a foot outside it.
     // Boxes have a line all the way around and are drawn at their own size.
