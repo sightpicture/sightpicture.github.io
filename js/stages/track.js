@@ -81,11 +81,18 @@ const AXES = ['side', 'forward'];
 // faster once you're moving. notice: the speed, in feet a second, that counts as moving.
 const FOLLOW = { side: { still: 0.8, quick: 5, notice: 0.35, watch: 4 }, forward: { still: 0.6, quick: 2.6, notice: 0.8, watch: 2.5 } };
 
+// What the movement test (movetest.js) can change to suit you. forward: how much of each foot of
+// distance the camera reads counts. follow: how closely the view follows. slack: how much sway it
+// ignores, in feet. dead, gain: shoulder turning, below, with a gain for each side because the
+// camera can read turns to one side as bigger than to the other.
+const DEAD = 10 * Math.PI / 180, GAIN = 1.5;
+export const STANDARD = { forward: 1, follow: { side: 1, forward: 1 }, slack: SLACK, dead: DEAD, gain: { right: GAIN, left: GAIN } };
+
 const share = (hz, dt) => 1 - Math.exp(-2 * Math.PI * hz * dt);
 const apart = (a, b) => Math.hypot(a.side - b.side, a.forward - b.forward);
 
 export class Steady {
-  constructor() { this.reset(); }
+  constructor() { this.tuning = STANDARD; this.reset(); }
 
   reset() {
     this.at = { side: 0, forward: 0 };    // what the view uses
@@ -128,9 +135,9 @@ export class Steady {
       // Heavy smoothing while you stand still, light once you're really moving.
       const v = middle(k), was = this.soft[k], f = FOLLOW[k];
       this.speed[k] += ((v - was) * 5 - this.speed[k]) * share(f.watch, dt);
-      this.soft[k] += (v - was) * share(f.still + f.quick * Math.max(0, Math.abs(this.speed[k]) - f.notice), dt);
-      const off = this.soft[k] - this.goal[k];
-      if (Math.abs(off) > SLACK[k]) this.goal[k] = this.soft[k] - Math.sign(off) * SLACK[k];
+      this.soft[k] += (v - was) * share(this.tuning.follow[k] * (f.still + f.quick * Math.max(0, Math.abs(this.speed[k]) - f.notice)), dt);
+      const off = this.soft[k] - this.goal[k], slack = this.tuning.slack[k];
+      if (Math.abs(off) > slack) this.goal[k] = this.soft[k] - Math.sign(off) * slack;
     }
   }
 
@@ -148,7 +155,7 @@ export class Steady {
 // Turning your upper body turns the view the same way. Small turns do nothing, so aiming around
 // the screen holds it still, and past that the view turns farther than you do, so you can keep
 // your eyes on the screen. All in radians.
-const DEAD = 10 * Math.PI / 180, GAIN = 1.5, MOST = 40 * Math.PI / 180;
+const MOST = 40 * Math.PI / 180;
 const FACING = 75 * Math.PI / 180; // turned farther than this, you aren't looking at the screen
 const BACK = 0.4;                  // seconds facing it again before the view follows you
 // Off to one side, you look turned to the camera even when you face straight ahead: by the angle
@@ -158,7 +165,7 @@ const SEEN = 1.6;
 const TURN_SLACK = 2.5 * Math.PI / 180;
 
 export class Turning {
-  constructor() { this.reset(); }
+  constructor() { this.tuning = STANDARD; this.reset(); }
   reset(neutral = 0) {
     this.neutral = neutral; // how your shoulders sat on your start spot
     this.at = this.goal = 0;
@@ -184,7 +191,7 @@ export class Turning {
     // As with your position: heavy smoothing for small wobbles, light once you really turn.
     this.speed += ((middle - this.soft) * 5 - this.speed) * share(3, dt);
     this.soft += (middle - this.soft) * share(0.8 + 5 * Math.max(0, Math.abs(this.speed) - 0.5), dt);
-    const past = Math.max(0, Math.abs(this.soft) - DEAD), want = Math.sign(this.soft) * Math.min(MOST, past * GAIN);
+    const past = Math.max(0, Math.abs(this.soft) - this.tuning.dead), want = Math.sign(this.soft) * Math.min(MOST, past * this.tuning.gain[this.soft > 0 ? 'right' : 'left']);
     const off = want - this.goal;
     if (!past) this.goal = 0;
     else if (Math.abs(off) > TURN_SLACK) this.goal = want - Math.sign(off) * TURN_SLACK;
@@ -193,6 +200,13 @@ export class Turning {
     this.at += (this.goal - this.at) * (1 - Math.exp(-dt / 0.07));
     return this.at;
   }
+}
+
+// One reading, {side, forward, turn} as the camera gives it, into both.
+export function follow(steady, turning, raw, time, distance) {
+  const forward = raw.forward * steady.tuning.forward;
+  steady.read({ side: raw.side, forward }, time);
+  turning.read(raw.turn, time, Math.atan2(raw.side, distance - forward));
 }
 
 export class Tracker {
@@ -207,6 +221,8 @@ export class Tracker {
     this.log = [];
   }
 
+  get tuning() { return this.steady.tuning; }
+  set tuning(t) { this.steady.tuning = this.turning.tuning = t; }
   get on() { return !!this.stream; }
   get at() { return this.steady.at; }
   get turn() { return this.turning.at; }
@@ -260,7 +276,11 @@ export class Tracker {
           this.reading = body;
           this.seenAt = now;
           raw = this.home ? locate(this.home, body, this.distance, aspect) : null;
-          if (raw) { this.steady.read(raw, now / 1000); this.turning.read(body.turn, now / 1000, Math.atan2(raw.side, this.distance - raw.forward)); }
+          if (raw) {
+            raw.turn = body.turn;
+            follow(this.steady, this.turning, raw, now / 1000, this.distance);
+            this.onReading?.({ t: now / 1000, took: took / 1000, ...raw });
+          }
         }
         this.record(now, took, points, raw, body?.turn);
       }
@@ -284,7 +304,7 @@ export class Tracker {
     return JSON.stringify({
       about: 'Dry Fire tracking log. Body point positions only, no pictures.',
       columns: ['ms', 'ms to find you', 'shoulders and hips: x, y, sureness', 'raw feet: side, forward', 'steadied', 'shown', 'shoulders turned', 'view turned'],
-      ...extra, distance: this.distance, home: this.home, picture: [v.videoWidth, v.videoHeight], browser: navigator.userAgent, rows: this.log,
+      ...extra, distance: this.distance, home: this.home, tuning: this.tuning, picture: [v.videoWidth, v.videoHeight], browser: navigator.userAgent, rows: this.log,
     });
   }
 

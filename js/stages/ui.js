@@ -60,6 +60,16 @@ function savedHome(camera, start) {
   const { camera: from, u, near, turn } = object(object(savedCamera().homes)[start]);
   return from === camera && [u, near, turn].every(Number.isFinite) && near > 0 ? { u, near, turn } : null;
 }
+// What the movement test worked out for you: {feet from the screen: {camera, ...tuning}}, see movetest.js.
+function savedTuning(camera, start) {
+  const saved = object(object(app.store.get('stage-tuning', {}))[start]);
+  return saved.camera === camera ? saved : null;
+}
+function saveTuning(start, tuning) {
+  const all = { ...object(app.store.get('stage-tuning', {})) };
+  if (tuning) all[start] = tuning; else delete all[start];
+  app.store.set('stage-tuning', all);
+}
 const saveHome = (camera, start, home) => saveCamera({ homes: { ...object(savedCamera().homes), [start]: { camera, ...home } } });
 // Your own stages can change after you plan them, so their plans are checked against the layout.
 const planFor = stage => (isMine(stage.id) ? refitPlan : cleanPlan)(stage, object(app.store.get('stage-plans', {}))[stage.id]);
@@ -110,13 +120,16 @@ export function renderStages() {
     <p class="lede">Walk a stage on your TV or monitor, make a plan, then shoot your plan on the beep.</p>
     ${tooSmall()}
     ${startSwitch(start)}
+    ${bigEnough() ? `<p class="move-test"><button type="button" class="small-btn" data-move-test>Movement test</button><span class="hint">Checks how closely the view follows you, and tunes it to you. Put tape on the floor 2 feet in front of your start spot first.</span></p>` : ''}
     ${groups().filter(g => g.stages.length || g.empty).map(g => `<div class="group-head"><h3 class="group-name">${g.title}</h3>${g.action || ''}</div>${g.note ? `<p class="hint">${g.note}</p>` : ''}${g.stages.length ? '' : `<p class="hint empty">${g.empty}</p>`}<ul class="rows">${g.stages.filter(s => !(s.string > 1)).map(s => {
       const best = stringsOf(s).reduce((n, x) => n + bestPar(x), 0), whole = s.whole ?? s;
       return `<li><a class="row" href="#/stage/${s.id}">
         <span class="row-main"><span class="row-title">${app.esc(s.title)}</span><span class="row-sub">${plural(stageRounds(whole), 'round')}, ${plural(s.targets.length, 'target')}${s.strings ? `, ${s.strings} strings` : ''}<br>Floor ${floorText(s)}${tooClose(s, start) ? ', gets close to the screen' : ''}</span></span>
         <span class="row-count">${best < Infinity ? `Best clean par<br><strong>${sec(best)}s</strong>` : 'Not shot clean yet'}</span></a></li>`;
     }).join('')}</ul>`).join('')}`);
-  document.getElementById('view').onclick = e => tapStart(e, renderStages);
+  document.getElementById('view').onclick = e => {
+    if (!tapStart(e, renderStages) && e.target.closest('[data-move-test]')) openMoveTest();
+  };
 }
 
 // ---------- one stage's page ----------
@@ -237,7 +250,17 @@ function drawMap(svg, stage, { plan = [], chosen = -1, path = null }) {
 }
 
 // ---------- the full-screen stage ----------
-async function openStage(stage) {
+async function openMoveTest() {
+  try {
+    const test = await import('./movetest.js');
+    openStage(test.PLACE, test);
+  } catch (e) {
+    console.warn('Movement test:', e);
+    app.notice('The movement test couldn\'t load. Check your connection and try again.', { timeout: 6000 });
+  }
+}
+// test: movetest.js, when this is the movement test instead of a stage to shoot.
+async function openStage(stage, test = null) {
   if (document.getElementById('stage')) return;
   const cfg = setup();
   const el = document.createElement('div');
@@ -247,6 +270,7 @@ async function openStage(stage) {
     <p class="st-msg" role="status">Loading the stage…</p>
     <div class="st-clock" hidden></div>
     <div class="st-count" aria-hidden="true"></div>
+    <div class="st-cue" role="status"></div>
     <video playsinline muted hidden></video>
     <div class="st-bar"></div>
     <div class="st-sheet" hidden></div>`;
@@ -260,7 +284,8 @@ async function openStage(stage) {
 
   let open = true, mode = 'walk', plan = planFor(stage), chosen = plan.length - 1;
   let scene = null, tracker = null, raf = 0, last = performance.now(), busy = false;
-  let run = null, lastRun = null, peek = null, walkEnds = cfg.limit ? performance.now() + WALK_SECONDS * 1000 : 0;
+  let testing = null, found = null; // the movement test: under way, and what it worked out
+  let run = null, lastRun = null, peek = null, walkEnds = cfg.limit && !test ? performance.now() + WALK_SECONDS * 1000 : 0;
   let feet = { ...stage.start }, moved = { x: 0, z: 0 }, drag = -1;
   let down = 0, tilt = 0;   // looking down: where the view is now, and what R and F added
   let ahead = null, turned = 0; // looking sideways: toward the targets, and what Q and E added
@@ -274,6 +299,7 @@ async function openStage(stage) {
     if (!open) return;
     open = false;
     run?.ctrl.abort();
+    testing?.abort();
     voice.stop();
     if (tracker) { tracker.closed = true; tracker.stop(); }
     cancelAnimationFrame(raf);
@@ -317,7 +343,7 @@ async function openStage(stage) {
       clock.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
       if (!left) { walkEnds = 0; clock.hidden = true; showSheet(null); say('Walkthrough over. Start your run.'); talk('Time. Walkthrough is over.'); }
     }
-    if (mode === 'walk' && tracker?.ready && !busy) {
+    if ((mode === 'walk' || testing) && tracker?.ready && !busy) {
       if (tracker.lost) say('The camera can\'t see your shoulders and hips.');
       else if (q('.st-msg').textContent.startsWith('The camera can\'t see')) say('');
     }
@@ -343,13 +369,19 @@ async function openStage(stage) {
 
   // ----- buttons along the bottom -----
   function showBar() {
+    const camera = `<button type="button" class="st-btn" data-act="camera">${tracker?.on ? 'Turn off camera' : 'Turn on camera'}</button>`;
     bar.innerHTML = mode === 'run'
       ? '<button type="button" class="st-btn stop" data-act="stop">Stop</button>'
+      : test ? `<button type="button" class="st-btn main" data-act="run">Start the test</button>
+        ${camera}
+        ${tracker?.on && savedTuning(tracker.camera, cfg.start) ? '<button type="button" class="st-btn" data-act="standard">Go back to standard settings</button>' : ''}
+        ${tracker?.log.length ? '<button type="button" class="st-btn" data-act="log">Save tracking log</button>' : ''}
+        <button type="button" class="st-btn" data-act="close">Close</button>`
       : `<button type="button" class="st-btn main" data-act="run">Start run</button>
         <button type="button" class="st-btn" data-act="brief">Brief</button>
         <button type="button" class="st-btn" data-act="plan">Plan</button>
         <button type="button" class="st-btn" data-act="here">Add position here</button>
-        <button type="button" class="st-btn" data-act="camera">${tracker?.on ? 'Turn off camera' : 'Turn on camera'}</button>
+        ${camera}
         <button type="button" class="st-btn" data-act="home">${tracker?.on ? 'Set my start spot' : 'Back to the start'}</button>
         ${stage.walls?.length ? `<button type="button" class="st-btn" data-act="walls">${cfg.mesh ? 'Solid walls' : 'Mesh walls'}</button>` : ''}
         ${tracker?.log.length ? '<button type="button" class="st-btn" data-act="log">Save tracking log</button>' : ''}
@@ -363,7 +395,7 @@ async function openStage(stage) {
     keys.clear();
   }
   const acts = {
-    run: () => startRun(),
+    run: () => (test ? runTest() : startRun()),
     stop: () => stopRun(),
     close: () => close(),
     plan: () => showPlan(),
@@ -398,6 +430,17 @@ async function openStage(stage) {
     },
     remove: () => { plan.splice(chosen, 1); chosen = Math.min(chosen, plan.length - 1); keepPlan(); },
     clear: () => { plan = []; chosen = -1; keepPlan(); },
+    use: () => {
+      tracker.tuning = found;
+      saveTuning(cfg.start, { camera: tracker.camera, ...found });
+      endTest(`Saved for ${cfg.start} feet. Every stage uses it. Move around to try it.`);
+    },
+    keep: () => endTest('Nothing changed.'),
+    standard: () => {
+      saveTuning(cfg.start, null);
+      tracker.tuning = test.cleanTuning(null);
+      endTest('Back to the standard settings.');
+    },
     clean: () => mark(true),
     unclean: () => mark(false),
   };
@@ -416,16 +459,17 @@ async function openStage(stage) {
     showBar();
     say('Starting the camera. The first time takes a minute, while body tracking downloads.');
     try {
-      const { Tracker } = await import('./track.js');
+      const [{ Tracker }, { cleanTuning }] = await Promise.all([import('./track.js'), import('./movetest.js')]);
       if (!open) return;
       tracker ??= new Tracker(video);
       tracker.onEnded = () => { video.hidden = true; say('The camera stopped. Turn it on again, or use the arrow keys.'); showBar(); };
       await tracker.start();
       video.hidden = false;
       saveCamera({ on: true });
+      tracker.tuning = cleanTuning(savedTuning(tracker.camera, cfg.start));
       const home = savedHome(tracker.camera, cfg.start);
       if (home) { tracker.useHome(home, cfg.start); moved = { x: 0, z: 0 }; }
-      say(home ? 'Camera on, with the start spot from last time. If the camera or the spot has moved, press "Set my start spot".' : 'Camera on. Press "Set my start spot", then go stand there.');
+      say(test ? TEST_READY : home ? 'Camera on, with the start spot from last time. If the camera or the spot has moved, press "Set my start spot".' : 'Camera on. Press "Set my start spot", then go stand there.');
     } catch (e) {
       if (!open) return;
       console.warn('Camera:', e);
@@ -466,6 +510,79 @@ async function openStage(stage) {
     say(ok ? 'Start spot set. Now move around the stage.' : 'The camera couldn\'t see your shoulders and hips. Tilt it and try again.');
     talk(ok ? 'Start spot set.' : 'The camera can\'t see you.');
     showBar();
+  }
+
+  // ----- movement test -----
+  const TEST_READY = `Put tape on the floor ${test?.TAPE} feet in front of your start spot, toward the screen. Press Start the test, then go stand on your start spot.`;
+  async function runTest() {
+    if (testing || busy || !sheet.hidden && !found) return;
+    if (!tracker?.on) return say('Turn on the camera first.');
+    if (app.talk()) voice.prime(); // inside the tap, before any await
+    const { signal } = testing = new AbortController(), cue = q('.st-cue'), count = q('.st-count');
+    const readings = [], marks = [];
+    found = null;
+    mode = 'run';
+    tilt = turned = 0;
+    moved = { x: 0, z: 0 };
+    showSheet(null);
+    showBar();
+    try {
+      tracker.forget();
+      say(`Stand on your start spot, ${cfg.start} feet from the screen, and face it. Then do what the screen says.`);
+      for (let i = 8; i; i--) { count.textContent = i; await wait(1000, signal); }
+      count.textContent = '';
+      if (!await setSpot()) {
+        signal.throwIfAborted();
+        talk('The camera can\'t see you.');
+        return endTest('The camera couldn\'t see your shoulders and hips. Tilt it and try again.');
+      }
+      signal.throwIfAborted();
+      say('');
+      tracker.onReading = r => readings.push(r);
+      for (const [i, c] of test.CUES.entries()) {
+        cue.innerHTML = `${c.text}<small>${i + 1} of ${test.CUES.length}</small>`;
+        talk(c.text);
+        tracker.note(c.id);
+        const start = performance.now() / 1000;
+        await wait(c.seconds * 1000, signal);
+        marks.push({ id: c.id, start, end: performance.now() / 1000 });
+      }
+      talk('Done.');
+      showResults(readings, marks);
+    } catch (e) {
+      if (!open || signal.aborted) return;
+      console.warn('Movement test:', e);
+      endTest('The test stopped working. Press Start the test to try again.');
+    } finally {
+      if (tracker) tracker.onReading = null;
+    }
+  }
+  function endTest(text) {
+    testing?.abort();
+    testing = found = null;
+    mode = 'walk';
+    q('.st-cue').textContent = q('.st-count').textContent = '';
+    showSheet(null);
+    showBar();
+    say(text);
+  }
+  function showResults(readings, marks) {
+    const was = tracker.tuning, turn = tracker.home.turn, now = test.measure(readings, marks, cfg.start, was, turn);
+    const { tuning, after, wrongStep } = test.tune(readings, marks, cfg.start, turn), changes = test.changes(was, tuning), rows = test.rows(now, after);
+    const some = changes.length > 0, unseen = rows.some(r => !r.now);
+    endTest('');
+    found = tuning;
+    showSheet(`<div class="mt-results"><h2 class="title">How closely the view followed you</h2>
+      <table><thead><tr><th scope="col">Move</th><th scope="col">You</th><th scope="col">The view${some ? ' now' : ''}</th>${some ? '<th scope="col">With the changes</th>' : ''}</tr></thead>
+      <tbody>${rows.map(r => `<tr><th scope="row">${r.name}</th><td>${r.you}</td><td>${r.now}</td>${some ? `<td>${r.after}</td>` : ''}</tr>`).join('')}</tbody></table>
+      <p class="hint">Your step forward is checked against the tape. The other moves are what the camera read. Feet are real feet on your floor.</p></div>
+      <div class="st-side">${wrongStep ? `<p class="st-warn">Your step forward read as ${wrongStep.toFixed(1)} feet instead of ${test.TAPE}. Check that the tape is ${test.TAPE} feet ahead of your start spot, that your start spot is ${cfg.start} feet from the screen, and that you step all the way to the tape. Then run the test again.</p>` : ''}
+      ${unseen ? '<p class="st-warn">Some moves weren\'t seen clearly, so nothing was changed for those. You may have been out of the picture or late to a cue.</p>' : ''}
+      ${some ? `<h3 class="group-name">What it would change</h3><ul class="prose">${changes.map(c => `<li>${c}</li>`).join('')}</ul>
+      <div class="st-actions"><button type="button" class="st-btn main" data-act="use">Use this</button><button type="button" class="st-btn" data-act="keep">Keep what I had</button></div>`
+      : `<p><strong>${unseen || wrongStep ? 'Nothing to change from what it could see.' : 'Your settings already fit you. Nothing to change.'}</strong></p>
+      <div class="st-actions"><button type="button" class="st-btn main" data-act="keep">Done</button></div>`}
+      <div class="st-actions"><button type="button" class="st-btn" data-act="run">Run the test again</button><button type="button" class="st-btn" data-act="log">Save tracking log</button></div></div>`);
   }
 
   // ----- plan -----
@@ -620,6 +737,7 @@ async function openStage(stage) {
     }
   }
   function stopRun() {
+    if (testing) { voice.stop(); endTest('Stopped.'); return; }
     if (!run) return;
     run.ctrl.abort();
     voice.stop();
@@ -669,12 +787,12 @@ async function openStage(stage) {
   on(window, 'keydown', e => {
     const k = keyName(e), onControl = e.target.closest?.('button, input');
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (k === 'Escape') { if (run) stopRun(); return; }
+    if (k === 'Escape') { if (run || testing) stopRun(); return; }
     // Page Down is what a slide clicker sends, so one can start and stop a run from across the room.
     if (k === 'PageDown' || (k === ' ' && !onControl)) {
       e.preventDefault();
       if (e.repeat) return;
-      if (run) stopRun(); else if (!sheet.querySelector('[data-plan]')) startRun();
+      if (run || testing) stopRun(); else if (!sheet.querySelector('[data-plan]')) acts.run();
     } else if (/^Arrow/.test(k) || 'wasdrfqe'.includes(k)) {
       if (!sheet.hidden) return;
       e.preventDefault();
@@ -698,7 +816,7 @@ async function openStage(stage) {
     close();
     return app.notice('The stage couldn\'t load. Check your connection, or try Chrome or Edge.', { timeout: 9000 });
   }
-  say('Look around with the arrow keys, or turn on the camera to walk it.');
+  say(test ? 'Turn on the camera, and point it so it sees your shoulders and hips.' : 'Look around with the arrow keys, or turn on the camera to walk it.');
   raf = requestAnimationFrame(frame);
   if (savedCamera().on) toggleCamera();
 }

@@ -57,6 +57,15 @@ label.check input { width: 22px; height: 22px; flex: none; accent-color: var(--a
 .st-msg:empty { display: none; }
 .st-clock { right: 16px; padding: 8px 18px; font: 700 2.8rem/1.1 var(--display); font-variant-numeric: tabular-nums; }
 .st-count { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; font: 700 30vh/1 var(--display); text-shadow: 0 4px 30px #000; }
+.st-cue { position: absolute; inset: 9vh 5vw auto; pointer-events: none; text-align: center; font: 700 min(12vh, 7.5vw)/1.05 var(--display); text-shadow: 0 3px 24px #000, 0 0 6px #000; }
+.st-cue small { display: block; margin-top: 8px; font-size: 2rem; }
+.mt-results { overflow: auto; }
+.mt-results table { width: 100%; border-collapse: collapse; font-size: 1.1rem; }
+.mt-results th, .mt-results td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.mt-results thead th { color: var(--muted); font-size: 1rem; }
+.move-test { display: flex; align-items: center; gap: 12px; margin: 12px 0; }
+.move-test .small-btn { flex: none; }
+.move-test .hint { margin: 0; }
 #stage video { position: absolute; right: 16px; bottom: 84px; width: 200px; border: 1px solid var(--edge); border-radius: 6px; transform: scaleX(-1); }
 .st-bar { position: absolute; left: 16px; right: 16px; bottom: 14px; display: flex; flex-wrap: wrap; gap: 10px; }
 .st-btn {
