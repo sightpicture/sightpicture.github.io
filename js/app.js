@@ -1,5 +1,6 @@
 import { parseDrills, CLASSES, parsePars, parseDelay, shiftPars, ParError, MAX_REPS, MAX_REST } from './drills.js';
 import { unlock, runDrill, testBeep, now, voice, SOUNDS, DEFAULT_SOUND } from './timer.js';
+import { castHelp } from './stages/cast.js';
 
 // ---------- storage ----------
 // Saving can fail (private browsing, storage full). Say so once, and keep going:
@@ -705,7 +706,7 @@ function renderInstructions() {
     <section id="how-stages" class="howto">
       <h3>Shoot a stage</h3>
       <ol class="prose">
-        <li>Open the app on a laptop and plug it into a TV or monitor with a cable. Wireless casting adds delay.</li>
+        <li>Get the app onto a big screen: plug a laptop into a TV or monitor with a cable, or show your phone on a TV with the steps below.</li>
         <li>On the <strong>Stages</strong> tab, pick a stage. Enter your screen size and how far back you'll stand, so the stage moves the right amount when you do.</li>
         <li>Press <strong>Open the stage</strong>. Turn on the camera and point it so it sees your shoulders and hips, then press <strong>Set my start spot</strong> and go stand there. A piece of tape on the floor helps you find it again. The arrow keys work too.</li>
         <li>You only do that once. The next stage turns the camera on and uses the same start spot, also after you close the app. If the camera has moved a little, stand still on your spot when you start a run and it's set again. If it has moved a lot, press <strong>Set my start spot</strong>.</li>
@@ -719,6 +720,8 @@ function renderInstructions() {
         <li>Press <strong>Start run</strong> and go to your start spot. After the start beep, shoot your plan. The double beep is your par.</li>
         <li>See your path drawn over your plan, and mark the run clean or not.</li>
       </ol>
+      ${castHelp()}
+      <p class="hint">On a phone, drag a finger to move when the camera is off. The buttons hide after a few seconds so they don't cover the picture. Touch the screen to bring them back.</p>
       <h4>Build your own stage</h4>
       <ul class="prose">
         <li>On the <strong>Stages</strong> tab, tap <strong>New stage</strong>, or open a stage and tap <strong>Copy it to change it</strong>.</li>
@@ -728,7 +731,7 @@ function renderInstructions() {
         <li>Tap an empty part of the map to set the name, the size of the shooting area and the stage brief.</li>
         <li><strong>Walk it</strong> opens the stage before you save it. Your stages are saved on this device only.</li>
       </ul>
-      <p class="hint">A slide clicker's forward button starts and stops a run from where you stand. Camera pictures stay on your computer and are never saved. The camera's first use downloads about 20 MB.</p>
+      <p class="hint">A slide clicker's forward button starts and stops a run from where you stand. Camera pictures stay on your phone or computer and are never saved. The camera's first use downloads about 20 MB.</p>
     </section>
 
     <section id="how-phone" class="howto">

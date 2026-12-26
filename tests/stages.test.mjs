@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { STAGES } from '../js/stages/stages.js';
 import {
-  canSee, canShoot, visibleFrom, keepInside, facing, heading, turnTo, roundCount, uncovered, arrivals, cleanPlan, planFeet, stagePar, stageRounds, roomNeeded, reach, lookDown, targetY, EYE, isSteel,
+  canSee, canShoot, visibleFrom, keepInside, facing, heading, turnTo, roundCount, uncovered, arrivals, cleanPlan, planFeet, stagePar, stageRounds, roomNeeded, reach, lookDown, targetY, EYE, isSteel, mirrorWidth,
 } from '../js/stages/rules.js';
 import { CARD, COVERS, inside, legal, openPoints } from '../js/stages/targets.js';
 import { briefFor, START } from '../js/stages/brief.js';
@@ -243,3 +243,10 @@ for (const s of STAGES) {
   });
 }
 test('stage ids are unique', () => assert.equal(new Set(STAGES.map(s => s.id)).size, STAGES.length));
+
+test('a phone shown on a TV fills its width, or its height when the phone is squarer', () => {
+  const tv = mirrorWidth(65, 1600, 900);
+  assert.ok(Math.abs(tv - 4.72) < 0.01);
+  assert.ok(Math.abs(mirrorWidth(65, 844, 390) - tv) < 1e-9);       // long phone: bars above and below
+  assert.ok(Math.abs(mirrorWidth(65, 667, 500) - tv * 0.75) < 0.01); // squarer: bars at the sides
+});

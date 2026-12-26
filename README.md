@@ -11,8 +11,8 @@ a drill, edit that file in the same format and publish again. Nothing else needs
 
 ## Stages
 
-The Stages tab turns a laptop plugged into a TV or monitor into a USPSA stage. You walk it with
-the laptop's camera following you, plan your positions, targets and reloads on a map, then shoot
+The Stages tab turns a laptop plugged into a TV or monitor, or a phone shown on a TV, into a USPSA
+stage. You walk it with the camera following you, plan your positions, targets and reloads on a map, then shoot
 your plan against a par. **New stage** opens a builder for laying out your own, saved on that device.
 To add or change a built-in stage, edit `js/stages/stages.js` and run `node --test`,
 which checks that every target can be seen from somewhere you can stand.
@@ -26,7 +26,7 @@ which checks that every target can be seen from somewhere you can stand.
 | `js/drills.js` | Reads DRILLS.md; par and delay rules |
 | `js/timer.js` | Beep timing, scheduled on the audio clock so pars are exact |
 | `js/app.js` | Screens, saved pars and settings |
-| `js/stages/` | The Stages tab. `stages.js` holds the stages, `classifiers.js` the USPSA classifiers, `targets.js` the rulebook target shapes, `rules.js` the stage format, line of sight, reloads and plan checks, `brief.js` the written stage brief, `scene.js` the 3D view, `track.js` the camera, `builder.js` the stage builder, `custom.js` the checks on stages you build, `ui.js` the other screens |
+| `js/stages/` | The Stages tab. `stages.js` holds the stages, `classifiers.js` the USPSA classifiers, `targets.js` the rulebook target shapes, `rules.js` the stage format, line of sight, reloads and plan checks, `brief.js` the written stage brief, `cast.js` the steps for showing a phone on a TV, `scene.js` the 3D view, `track.js` the camera, `builder.js` the stage builder, `custom.js` the checks on stages you build, `ui.js` the other screens |
 | `stages.css` | Styles for the Stages tab |
 | `vendor/` | Libraries for the Stages tab, downloaded only when used |
 | `tests/` | Checks for the stage rules and layouts: `node --test` |

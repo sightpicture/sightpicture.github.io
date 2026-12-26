@@ -11,14 +11,14 @@ const LOG_ROWS = 20000; // about 10 minutes
 
 let detector = null; // kept between stages, since it takes a few seconds to load
 
-async function loadDetector() {
-  if (detector) return detector;
+async function loadDetector(slow = false) {
+  if (detector && !slow) return detector;
   const { PoseLandmarker } = await import(DIR + 'vision_bundle.mjs');
   const files = { wasmLoaderPath: DIR + 'vision_wasm_internal.js', wasmBinaryPath: DIR + 'vision_wasm_internal.wasm' };
   const make = delegate => PoseLandmarker.createFromOptions(files, {
     baseOptions: { modelAssetPath: DIR + 'pose_landmarker_lite.task', delegate }, runningMode: 'VIDEO', numPoses: 1,
   });
-  try { detector = await make('GPU'); } catch { detector = await make('CPU'); }
+  try { detector = await make(slow ? 'CPU' : 'GPU'); } catch { detector = await make('CPU'); }
   return detector;
 }
 
@@ -194,8 +194,9 @@ export class Tracker {
   get lost() { return this.on && performance.now() - this.seenAt > LOST_MS; }
 
   // Throws if the camera or the tracking files can't be used.
-  async start() {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } } });
+  // front: use the camera on the screen's side, for phones, which have several.
+  async start(front = false) {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, ...(front && { facingMode: 'user' }) } });
     try {
       this.video.srcObject = stream;
       await this.video.play();
@@ -230,7 +231,9 @@ export class Tracker {
       if (v.currentTime !== frame && v.videoWidth) {
         frame = v.currentTime;
         const now = performance.now(), aspect = v.videoWidth / v.videoHeight;
-        const found = d.detectForVideo(v, now), points = found.landmarks[0];
+        let found;
+        try { found = d.detectForVideo(v, now); } catch (e) { return this.failed(e, stream); }
+        const points = found.landmarks[0];
         const body = readBody(points, aspect);
         const took = performance.now() - now;
         let raw = null;
@@ -246,6 +249,20 @@ export class Tracker {
       next();
     };
     next();
+  }
+
+  // Some graphics chips load the tracker but can't run it. Try once more without them.
+  async failed(e, stream) {
+    console.warn('Tracking:', e);
+    if (!this.slow) {
+      this.slow = true;
+      try {
+        const d = await loadDetector(true);
+        if (this.stream === stream) this.look(d, stream);
+        return;
+      } catch (e2) { console.warn('Tracking:', e2); }
+    }
+    if (this.stream === stream) { this.stop(); this.onEnded?.(); }
   }
 
   // Numbers for working out tracking problems: never a picture. Kept only until you close
