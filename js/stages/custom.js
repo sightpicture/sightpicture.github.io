@@ -7,7 +7,7 @@
 import {
   canShoot, visibleFrom, keepInside, facing, turnTo, spanOf, across, isSteel, stageRounds, roundsFor, cleanPlan, BARREL_R, SHOULDERS, WALL_HEIGHT,
 } from './rules.js';
-import { floorNeeded } from './room.js';
+import { tooClose } from './room.js';
 import { COVERS, legal } from './targets.js';
 
 export const TYPES = { paper: 'Paper', swinger: 'Swinger', steel: 'Mini popper', popper: 'Full-size popper' };
@@ -242,7 +242,7 @@ function check(stage, seen) {
     return Array.from({ length: n + 1 }, (_, i) => (i / n - 0.5) * w.w).some(d => inArea(w.x + d * Math.cos(turn), w.z + d * Math.sin(turn)));
   };
   if (stage.walls.some(crossesArea) || stage.barrels.some(([x, z]) => inArea(x, z, BARREL_R - 0.2))) out.push('A wall or barrel is inside the shooting area. Nothing stops you from walking through it.');
-  if (floorNeeded(stage).nearest < 2) out.push('The shooting area is too deep, so you\'d end up at the screen. Make it shallower or move the start back from it.');
+  if (tooClose(stage)) out.push(`The shooting area is deep. ${tooClose(stage)}`);
   return out;
 }
 

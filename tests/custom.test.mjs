@@ -4,19 +4,20 @@ import assert from 'node:assert/strict';
 import { STAGES } from '../js/stages/stages.js';
 import { blankStage, cleanStage, cleanStages, copyStage, estimatePar, finish, fitPort, nextId, refitPlan, spots, isMine, LIMITS } from '../js/stages/custom.js';
 import { canShoot, visibleFrom, keepInside } from '../js/stages/rules.js';
+import { tooClose } from '../js/stages/room.js';
 import { briefFor } from '../js/stages/brief.js';
 
 const paper = (id, x, z, more) => ({ id, type: 'paper', x, z, ...more });
 const built = more => cleanStage({ ...blankStage(), title: 'Test', ...more });
 
-test('a copy of every built-in stage keeps its layout and has no warnings', () => {
+test('a copy of every built-in stage keeps its layout and has no new warnings', () => {
   for (const s of STAGES) {
     const c = copyStage(s);
     assert.ok(isMine(c.id) && c.id !== s.id);
     assert.equal(c.title, `${s.title} (mine)`);
     for (const k of ['area', 'start', 'targets', 'brief']) assert.deepEqual(c[k], s[k], `${s.id} ${k}`);
     assert.deepEqual([c.walls, c.barrels, c.boxes, c.noshoots], [s.walls || [], s.barrels || [], s.boxes || [], s.noshoots || []]);
-    assert.deepEqual(finish(c).warnings, [], s.id);
+    assert.deepEqual(finish(c).warnings, tooClose(s) ? [`The shooting area is deep. ${tooClose(s)}`] : [], s.id);
   }
 });
 test('reading a saved stage twice changes nothing', () => {
@@ -68,7 +69,7 @@ test('each problem in a layout gets its own warning', () => {
   assert.match(warn({ targets: [paper('T1', 0, 24)], barrels: [[0, 5]] }), /inside the shooting area/);
   assert.match(warn({ targets: [paper('T1', 0, 24)], walls: [{ x: 9, z: 5, w: 6 }] }), /inside the shooting area/);
   assert.equal(warn({ targets: [paper('T1', 0, 24)], walls: [{ x: 9, z: 5, w: 6, turn: 90 }] }), '');
-  assert.match(warn({ targets: [paper('T1', 0, 50)], area: { x0: -5, x1: 5, z0: 0, z1: 38 } }), /too deep, so/);
+  assert.match(warn({ targets: [paper('T1', 0, 50)], area: { x0: -5, x1: 5, z0: 0, z1: 38 } }), /area is deep/);
 });
 test('with boxes, you can only shoot from inside them', () => {
   const s = built({ boxes: [{ id: 'A', x0: -6, x1: -3, z0: 0, z1: 3 }, { id: 'B', x0: 3, x1: 6, z0: 0, z1: 3 }], targets: [paper('T1', 0, 24, { only: 'B' })] });
@@ -96,4 +97,9 @@ test('a typed brief shows up, and an empty one falls back to the usual words', (
   assert.equal(said['Start position'], 'Seated.');
   assert.match(said.Procedure, /^On the start signal/);
   assert.match(said.Scoring, /^Virginia Count, 2 rounds/);
+});
+test('stages that bring you too close to the screen say so', () => {
+  const area = z1 => built({ targets: [paper('T1', 0, 40)], area: { x0: -5, x1: 5, z0: 0, z1 } });
+  assert.equal(tooClose(area(9)), '');
+  assert.match(tooClose(area(16)), /2 ft from the screen/);
 });

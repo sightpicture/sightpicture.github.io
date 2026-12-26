@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { STAGES } from '../js/stages/stages.js';
 import { CLASSIFIERS } from '../js/stages/classifiers.js';
 import { canShoot, visibleFrom, keepInside, heading, roundCount, uncovered, reach, lookDown, targetY, stageRounds, roundsFor, isSteel, EYE } from '../js/stages/rules.js';
-import { SCREEN, GAIN, START_FEET, floorNeeded } from '../js/stages/room.js';
+import { SCREEN, GAIN, floorNeeded } from '../js/stages/room.js';
 import { legal } from '../js/stages/targets.js';
 import { briefFor } from '../js/stages/brief.js';
 
@@ -59,7 +59,7 @@ for (const s of CLASSIFIERS) {
     for (const id of Object.values(s.brief).join(' ').match(/\b(PP|[TSWP])\d\b/g) || []) assert.ok(s.targets.some(t => t.id === id), id);
     assert.deepEqual(keepInside(s, s.start), s.start);
     const r = floorNeeded(s);
-    assert.ok(r.wide <= 6.5 && r.deep <= 5 && r.nearest >= 5);
+    assert.ok(r.wide <= 6.5 && r.deep <= 5 && r.nearest >= 1.5);
   });
 }
 test('the one-position classifiers show every target from the box, and the others make you move', () => {

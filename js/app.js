@@ -706,7 +706,7 @@ function renderInstructions() {
       <h3>Shoot a stage</h3>
       <ol class="prose">
         <li>Open the app on a laptop and plug it into a TV or monitor with a cable. Wireless casting adds delay.</li>
-        <li>On the <strong>Stages</strong> tab, pick a stage. Its page shows the floor you need. Every stage starts 10 feet from the screen, and each foot you move is 4 feet on the stage.</li>
+        <li>On the <strong>Stages</strong> tab, pick a stage. Its page shows the floor you need. Every stage starts 6 feet from the screen, and each foot you move is 4 feet on the stage.</li>
         <li>Press <strong>Open the stage</strong>. Turn on the camera and point it so it sees your shoulders and hips, then press <strong>Set my start spot</strong> and go stand there. A piece of tape on the floor helps you find it again. The arrow keys work too.</li>
         <li>You only do that once. The next stage turns the camera on and uses the same start spot, also after you close the app. If the camera has moved a little, stand still on your spot when you start a run and it's set again. If it has moved a lot, press <strong>Set my start spot</strong>.</li>
         <li>The view tilts down by itself when you get close to a low target, like steel behind a barrel. Press <strong>F</strong> to look farther down and <strong>R</strong> to look up.</li>

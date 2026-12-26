@@ -1,13 +1,14 @@
 // The one setup every stage uses, so there's nothing to tune: where you stand, how far each
 // step takes you, and the floor each stage needs.
 
-export const START_FEET = 10; // from the screen to your start spot
+export const START_FEET = 6;  // from the screen to your start spot. app.js says it too.
 export const GAIN = 4;        // stage feet for each real foot you move
+export const CLOSEST = 3.5;   // nearer the screen than this, the camera often loses your hips
 // Every screen shows the same slice of the stage, 35 degrees across. That's a third more than a
 // 65-inch TV would at true size, which keeps wide stages in view without the picture swinging.
-// It stays that wide as you move up. If it widened the way a real window does, that would cancel most of each step:
-// at 40 feet a target wouldn't grow at all.
-export const SCREEN = { width: 6.3, distance: START_FEET }; // feet
+// It stays that wide wherever you start and as you move up. If it widened the way a real window
+// does, that would cancel most of each step: at 40 feet a target wouldn't grow at all.
+export const SCREEN = { width: 6.3, distance: 10 }; // feet, for its shape only
 
 const round = feet => Math.ceil(feet * 2 - 0.01) / 2;
 // The floor a stage needs, in real feet: wide by deep, how close to the screen you get, and how
@@ -15,6 +16,11 @@ const round = feet => Math.ceil(feet * 2 - 0.01) / 2;
 export function floorNeeded(stage) {
   const a = stage.area, deep = (a.z1 - a.z0) / GAIN, behind = (stage.start.z - a.z0) / GAIN;
   return { wide: round((a.x1 - a.x0) / GAIN), deep: round(deep), nearest: START_FEET + behind - deep, behind: round(behind), total: START_FEET + round(behind) };
+}
+// Says so when a stage brings you too close to the screen, or '' when it doesn't.
+export function tooClose(stage) {
+  const { nearest } = floorNeeded(stage);
+  return nearest < CLOSEST ? `Its front edge is ${Math.max(0, Math.round(nearest * 2) / 2)} ft from the screen, where the camera can lose you.` : '';
 }
 export const feet = n => `${n} ft`;
 export const floorText = stage => { const f = floorNeeded(stage); return `${f.wide} by ${f.deep} ft`; };

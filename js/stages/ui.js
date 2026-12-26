@@ -9,7 +9,7 @@ import { renderBuilder } from './builder.js';
 import {
   wallEnds, visibleFrom, keepInside, reach, heading, spanOf, lookDown, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roundsFor, wallBoxes, BARREL_R,
 } from './rules.js';
-import { START_FEET, GAIN, SCREEN, floorText, roomMap, dimensions, dimsRoom } from './room.js';
+import { START_FEET, GAIN, SCREEN, floorText, tooClose, roomMap, dimensions, dimsRoom } from './room.js';
 import { unlock, runDrill, now, voice } from '../timer.js';
 
 const MAX_RUNS = 50;        // kept for each stage
@@ -52,12 +52,12 @@ function setup() {
 }
 const saveSetup = change => app.store.set('stage-setup', { ...setup(), ...change });
 // The camera and your start spot carry over from stage to stage:
-// {on, camera, home: {u, near, turn}}, see track.js.
+// {on, camera, distance, home: {u, near, turn}}, see track.js.
 const savedCamera = () => object(app.store.get('stage-camera', {}));
 const saveCamera = change => app.store.set('stage-camera', { ...savedCamera(), ...change });
 function savedHome(camera) {
   const s = savedCamera(), { u, near, turn } = object(s.home);
-  return s.camera === camera && [u, near, turn].every(Number.isFinite) && near > 0 ? { u, near, turn } : null;
+  return s.camera === camera && s.distance === START_FEET && [u, near, turn].every(Number.isFinite) && near > 0 ? { u, near, turn } : null;
 }
 // Your own stages can change after you plan them, so their plans are checked against the layout.
 const planFor = stage => (isMine(stage.id) ? refitPlan : cleanPlan)(stage, object(app.store.get('stage-plans', {}))[stage.id]);
@@ -97,7 +97,7 @@ export function renderStages() {
     ${groups().filter(g => g.stages.length || g.empty).map(g => `<div class="group-head"><h3 class="group-name">${g.title}</h3>${g.action || ''}</div>${g.note ? `<p class="hint">${g.note}</p>` : ''}${g.stages.length ? '' : `<p class="hint empty">${g.empty}</p>`}<ul class="rows">${g.stages.filter(s => !(s.string > 1)).map(s => {
       const best = stringsOf(s).reduce((n, x) => n + bestPar(x), 0), whole = s.whole ?? s;
       return `<li><a class="row" href="#/stage/${s.id}">
-        <span class="row-main"><span class="row-title">${app.esc(s.title)}</span><span class="row-sub">${plural(stageRounds(whole), 'round')}, ${plural(s.targets.length, 'target')}${s.strings ? `, ${s.strings} strings` : ''}<br>Floor ${floorText(s)}</span></span>
+        <span class="row-main"><span class="row-title">${app.esc(s.title)}</span><span class="row-sub">${plural(stageRounds(whole), 'round')}, ${plural(s.targets.length, 'target')}${s.strings ? `, ${s.strings} strings` : ''}<br>Floor ${floorText(s)}${tooClose(s) ? ', gets close to the screen' : ''}</span></span>
         <span class="row-count">${best < Infinity ? `Best clean par<br><strong>${sec(best)}s</strong>` : 'Not shot clean yet'}</span></a></li>`;
     }).join('')}</ul>`).join('')}`);
 }
@@ -133,6 +133,7 @@ export function renderStage(id) {
     <h3 class="group-name">Your room</h3>
     ${roomMap(stage)}
     <p class="hint">Start ${START_FEET} feet from the screen, with ${floorText(stage)} of clear floor. ${GAIN} feet of the stage is 1 foot of your floor.</p>
+    ${tooClose(stage) ? `<p class="panel-note">${tooClose(stage)}</p>` : ''}
     <h3 class="group-name">Options</h3>
     <div class="form stage-setup">
       ${Object.entries(SETUP).map(([k, f]) => `<label>${f.label}<input type="number" inputmode="decimal" data-setup="${k}" min="${f.min}" max="${f.max}" step="${f.step}" value="${s[k]}"><small>${f.note}</small></label>`).join('')}
@@ -421,7 +422,7 @@ async function openStage(stage) {
   });
   async function setSpot(still) {
     const ok = await tracker.setHome(START_FEET, still);
-    if (ok) saveCamera({ camera: tracker.camera, home: tracker.home });
+    if (ok) saveCamera({ camera: tracker.camera, distance: START_FEET, home: tracker.home });
     return ok;
   }
   async function goHome() {
