@@ -148,3 +148,24 @@ main:has(.builder) { max-width: 1360px; }
   .b-left { position: sticky; top: 84px; }
   .b-map { height: calc(100dvh - 420px); min-height: 340px; }
 }
+
+/* ---------- a phone shown on a TV ---------- */
+.st-turn { display: none; }
+#stage.phone { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.phone .st-sheet { touch-action: auto; padding: 12px max(12px, env(safe-area-inset-right, 0px)) 12px max(12px, env(safe-area-inset-left, 0px)); gap: 12px; }
+.phone .st-btn { min-height: 44px; padding: 0 12px; font-size: 1rem; }
+.phone .st-bar { left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); bottom: max(10px, env(safe-area-inset-bottom, 0px)); gap: 8px; transition: opacity .3s; }
+.phone .st-msg { left: max(12px, env(safe-area-inset-left, 0px)); top: 10px; font-size: 1rem; padding: 8px 12px; }
+.phone .st-clock { right: max(12px, env(safe-area-inset-right, 0px)); top: 10px; font-size: 2rem; }
+#stage.phone video { top: 10px; bottom: auto; right: max(12px, env(safe-area-inset-right, 0px)); width: 130px; }
+.quiet .st-bar:not(:focus-within) { opacity: 0; pointer-events: none; }
+#stage.quiet video, #stage.shooting video { visibility: hidden; }
+@media (orientation: portrait) {
+  .phone .st-sheet[hidden] ~ .st-turn { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; background: var(--slate); font: 700 1.6rem/1.2 var(--display); }
+  .st-turn p { margin: 0; }
+}
+@media (orientation: landscape) and (max-height: 480px) {
+  .phone .st-sheet { grid-template-columns: minmax(0, 1fr) minmax(300px, 1fr); overflow: hidden; }
+  .phone .st-sheet .stage-map, .phone .st-side { height: calc(100dvh - 24px); }
+  .phone .st-side { overflow: auto; }
+}

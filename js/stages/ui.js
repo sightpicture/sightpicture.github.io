@@ -7,8 +7,9 @@ import { briefFor } from './brief.js';
 import { cleanStages, isMine, refitPlan } from './custom.js';
 import { renderBuilder } from './builder.js';
 import {
-  wallEnds, visibleFrom, keepInside, reach, heading, spanOf, lookDown, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roundsFor, roomNeeded, wallBoxes, BARREL_R,
+  wallEnds, visibleFrom, keepInside, reach, heading, spanOf, lookDown, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roundsFor, roomNeeded, wallBoxes, BARREL_R, mirrorWidth,
 } from './rules.js';
+import { castSteps } from './cast.js';
 import { unlock, runDrill, now, voice } from '../timer.js';
 
 const MAX_RUNS = 50;        // kept for each stage
@@ -21,6 +22,8 @@ const NEAR_HOME = 2.5;      // real feet from it that mean the camera or the spo
 const STILL = 0.25;         // real feet you can sway and still be standing still
 const TURN_SPEED = 1.5;     // radians a second, the fastest the view turns by itself
 const LOOK_PAST = 0.17;     // radians past the last target you can turn
+const DRAG_FEET = 14;       // stage feet for a finger dragged across the whole screen
+const QUIET_MS = 5000;      // on a phone, the buttons hide this long after your last touch
 const HOME_FEET = 0.6;      // real feet from your start spot that count as on it
 
 const SETUP = {
@@ -90,16 +93,16 @@ function setPar(stage, par) {
   app.store.set('stage-pars', all);
 }
 
-// A phone can show the list and the plan of a stage, but it's too small to shoot at.
-const bigEnough = () => Math.min(screen.width, screen.height) >= 600;
-const tooSmall = () => (bigEnough() ? '' : `<p class="panel-note">Stages need a bigger screen. Open the app on a laptop, plug it into a TV or monitor, and shoot them there.</p>`);
+// A phone's own screen is too small to shoot at, so it's shown on a TV and the phone is the
+// camera and the buttons.
+const onPhone = () => Math.min(screen.width, screen.height) < 600;
 
 // ---------- the list ----------
 export function renderStages() {
   app.view(`
     <h2 class="title">Stages</h2>
     <p class="lede">Walk a stage on your TV or monitor, make a plan, then shoot your plan on the beep.</p>
-    ${tooSmall()}
+    ${onPhone() ? '<p class="panel-note">Show your phone\'s screen on a TV, stand the phone by it, and shoot the stage there. Each stage\'s page has the steps.</p>' : ''}
     ${groups().filter(g => g.stages.length || g.empty).map(g => `<div class="group-head"><h3 class="group-name">${g.title}</h3>${g.action || ''}</div>${g.note ? `<p class="hint">${g.note}</p>` : ''}${g.stages.length ? '' : `<p class="hint empty">${g.empty}</p>`}<ul class="rows">${g.stages.filter(s => !(s.string > 1)).map(s => {
       const best = stringsOf(s).reduce((n, x) => n + bestPar(x), 0), whole = s.whole ?? s;
       return `<li><a class="row" href="#/stage/${s.id}">
@@ -118,7 +121,6 @@ export function renderStage(id) {
     <a class="back" href="#/stages">‹ Stages</a>
     <h2 class="title">${app.esc(stage.title)}</h2>
     <p class="lede">${app.esc((stage.whole ?? stage).about)}</p>
-    ${tooSmall()}
     ${stage.strings ? `<nav class="strings" aria-label="Strings">${stringsOf(stage).map(s => `<a href="#/stage/${s.id}"${s === stage ? ' aria-current="page"' : ''}>String ${s.string}</a>`).join('')}</nav>
     <p class="hint">${app.esc(stage.about)} Each string has its own plan, par and runs.</p>` : ''}
     <svg class="stage-map small" role="img" aria-label="The stage from above"></svg>
@@ -135,7 +137,8 @@ export function renderStage(id) {
       <div class="par-read"><div class="par-num" aria-live="polite">${sec(parFor(stage))}</div><div class="par-cap">Par, seconds. A starting point: change it to suit you.</div></div>
       <button type="button" class="adj" data-par="0.5" aria-label="Raise par by half a second">+0.5</button>
     </div>
-    <h3 class="group-name">Your screen and room</h3>
+    ${onPhone() ? `<h3 class="group-name">Put it on your TV</h3>${castSteps()}` : ''}
+    <h3 class="group-name">${onPhone() ? 'Your TV and room' : 'Your screen and room'}</h3>
     <div class="form stage-setup">
       ${Object.entries(SETUP).map(([k, f]) => `<label>${f.label}<input type="number" inputmode="decimal" data-setup="${k}" min="${f.min}" max="${f.max}" step="${f.step}" value="${s[k]}"><small>${f.note}</small></label>`).join('')}
       <label class="check"><input type="checkbox" data-flag="limit" ${s.limit ? 'checked' : ''}> Limit the walkthrough to 5 minutes</label>
@@ -149,7 +152,7 @@ export function renderStage(id) {
     </div>
     <p class="safety"><strong>Dry fire only.</strong> Unloaded gun, checked twice. No live ammo in the room. Clear the floor where you'll be moving.</p>
     ${runs.length ? `<h3 class="group-name">Your runs</h3><ul class="rows">${runs.slice(0, 10).map(r => `<li class="row"><span class="row-main"><span class="row-title">${r.clean ? 'Clean' : 'Not clean'}</span><span class="row-sub">${new Date(r.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${r.of ? `, reached ${r.reached} of ${plural(r.of, 'position')}` : ''}</span></span><span class="row-count">Par ${sec(r.par)}s</span></li>`).join('')}</ul>` : ''}
-    <div class="cta"><button type="button" class="go" data-open ${bigEnough() ? '' : 'disabled'}>Open the stage</button></div>`);
+    <div class="cta"><button type="button" class="go" data-open>Open the stage</button></div>`);
 
   const box = document.getElementById('view');
   drawMap(box.querySelector('.stage-map'), stage, { plan });
@@ -233,7 +236,7 @@ function drawMap(svg, stage, { plan = [], chosen = -1, path = null }) {
 // ---------- the full-screen stage ----------
 async function openStage(stage) {
   if (document.getElementById('stage')) return;
-  const cfg = setup();
+  const cfg = setup(), phone = onPhone();
   const el = document.createElement('div');
   el.id = 'stage';
   el.innerHTML = `
@@ -241,13 +244,16 @@ async function openStage(stage) {
     <p class="st-msg" role="status">Loading the stage…</p>
     <div class="st-clock" hidden></div>
     <div class="st-count" aria-hidden="true"></div>
-    <video playsinline muted hidden></video>
+    <video playsinline muted hidden disableremoteplayback x-webkit-airplay="deny"></video>
     <div class="st-bar"></div>
-    <div class="st-sheet" hidden></div>`;
+    <div class="st-sheet" hidden></div>
+    ${phone ? '<div class="st-turn"><p>Turn your phone sideways.</p><p class="hint">If the picture doesn\'t turn with it, turn off your phone\'s rotation lock.</p><button type="button" class="st-btn" data-act="close">Close</button></div>' : ''}`;
+  el.classList.toggle('phone', phone);
   document.body.append(el);
   const q = s => el.querySelector(s);
   const bar = q('.st-bar'), sheet = q('.st-sheet'), clock = q('.st-clock'), video = q('video');
-  el.requestFullscreen?.().catch(() => { /* it still works in a window */ });
+  // An iPhone can do neither of these. The installed app has no browser bars there anyway.
+  el.requestFullscreen?.().then(() => (phone ? screen.orientation?.lock?.('landscape') : null)).catch(() => { /* it still works in a window */ });
   history.pushState({ run: true }, '');
   document.body.classList.add('running');
   const wake = app.keepAwake();
@@ -259,6 +265,8 @@ async function openStage(stage) {
   let down = 0, tilt = 0;   // looking down: where the view is now, and what R and F added
   let ahead = null, turned = 0; // looking sideways: toward the targets, and what Q and E added
   const keys = new Set();
+  let push = { x: 0, z: 0 }, finger = null, touched = performance.now(), woke = false; // dragging a finger to move
+  const byHand = phone ? 'Drag a finger to move.' : 'Move with the arrow keys.';
   const say = text => { const m = q('.st-msg'); if (m.textContent !== text) m.textContent = text; };
   const talk = text => (app.talk() ? voice.say(text) : Promise.resolve());
   const abort = new AbortController();
@@ -287,17 +295,22 @@ async function openStage(stage) {
   function locate(dt) {
     const x = (keys.has('ArrowRight') || keys.has('d')) - (keys.has('ArrowLeft') || keys.has('a'));
     const z = (keys.has('ArrowUp') || keys.has('w')) - (keys.has('ArrowDown') || keys.has('s'));
-    const you = tracker?.ready ? tracker.at : { side: 0, forward: 0 };
-    if (peek && (x || z || Math.hypot(you.side - peek.side, you.forward - peek.forward) > 0.5)) peek = null;
+    const you = tracker?.ready ? tracker.at : { side: 0, forward: 0 }, by = push;
+    push = { x: 0, z: 0 };
+    if (peek && (x || z || by.x || by.z || Math.hypot(you.side - peek.side, you.forward - peek.forward) > 0.5)) peek = null;
     if (peek) { feet = peek.at; return; }
-    if (sheet.hidden) { moved.x += x * WALK_SPEED * dt; moved.z += z * WALK_SPEED * dt; }
+    if (sheet.hidden) { moved.x += x * WALK_SPEED * dt + by.x; moved.z += z * WALK_SPEED * dt + by.z; }
     const base = { x: stage.start.x + you.side * cfg.gain, z: stage.start.z + you.forward * cfg.gain };
     feet = keepInside(stage, { x: base.x + moved.x, z: base.z + moved.z });
-    // Keys stop at the edge instead of building up distance past it.
-    if (x || z) moved = { x: feet.x - base.x, z: feet.z - base.z };
+    // Keys and fingers stop at the edge instead of building up distance past it.
+    if (x || z || by.x || by.z) moved = { x: feet.x - base.x, z: feet.z - base.z };
   }
   // The screen's real size, from its diagonal and how much of it the page fills.
   function widthNow() {
+    if (phone) {
+      const long = Math.max(screen.width, screen.height), short = Math.min(screen.width, screen.height);
+      return mirrorWidth(cfg.size, long, short) * Math.min(1, innerWidth / long);
+    }
     const full = document.fullscreenElement ? Math.hypot(innerWidth, innerHeight) : Math.max(Math.hypot(screen.width, screen.height), Math.hypot(innerWidth, innerHeight));
     return cfg.size / 12 * innerWidth / full;
   }
@@ -332,6 +345,9 @@ async function openStage(stage) {
       if (tracker.lost) say('The camera can\'t see your shoulders and hips.');
       else if (q('.st-msg').textContent.startsWith('The camera can\'t see')) say('');
     }
+    // The buttons would cover much of the picture on the TV. Touch the phone to bring them back.
+    el.classList.toggle('quiet', phone && mode === 'walk' && !busy && sheet.hidden && t - touched > QUIET_MS && (!tracker?.on || tracker.ready));
+    el.classList.toggle('shooting', phone && mode === 'run');
     if (!sheet.hidden) return;
     const size = screenNow();
     tilt = Math.max(-0.4, Math.min(0.6, tilt + (keys.has('f') - keys.has('r')) * LOOK_SPEED * dt));
@@ -413,15 +429,15 @@ async function openStage(stage) {
   };
   on(el, 'click', e => {
     const b = e.target.closest('[data-act]');
-    if (!b || b.disabled) return;
+    if (!b || b.disabled || woke) return;
     b.blur(); // so the space bar starts a run instead of pressing this again
     acts[b.dataset.act]();
   });
 
   // ----- camera -----
   async function toggleCamera() {
-    if (tracker?.on) { tracker.stop(); video.hidden = true; saveCamera({ on: false }); say('Camera off. Move with the arrow keys.'); return showBar(); }
-    if (!navigator.mediaDevices?.getUserMedia) return say('This browser can\'t use a camera here. Move with the arrow keys.');
+    if (tracker?.on) { tracker.stop(); video.hidden = true; saveCamera({ on: false }); say(`Camera off. ${byHand}`); return showBar(); }
+    if (!navigator.mediaDevices?.getUserMedia) return say(`This browser can't use a camera here. ${byHand}`);
     busy = true;
     showBar();
     say('Starting the camera. The first time takes a minute, while body tracking downloads.');
@@ -429,8 +445,8 @@ async function openStage(stage) {
       const { Tracker } = await import('./track.js');
       if (!open) return;
       tracker ??= new Tracker(video);
-      tracker.onEnded = () => { video.hidden = true; say('The camera stopped. Turn it on again, or use the arrow keys.'); showBar(); };
-      await tracker.start();
+      tracker.onEnded = () => { video.hidden = true; say('The camera stopped. Turn it on again.'); showBar(); };
+      await tracker.start(phone);
       video.hidden = false;
       saveCamera({ on: true });
       const home = savedHome(tracker.camera, cfg.distance);
@@ -439,10 +455,10 @@ async function openStage(stage) {
     } catch (e) {
       if (!open) return;
       console.warn('Camera:', e);
-      say(e.name === 'NotAllowedError' ? 'The browser blocked the camera. Allow it in the address bar, then try again.'
-        : e.name === 'NotFoundError' ? 'No camera found. Move with the arrow keys.'
+      say(e.name === 'NotAllowedError' ? `The browser blocked the camera. Allow it in ${phone ? 'your phone\'s settings for this app' : 'the address bar'}, then try again.`
+        : e.name === 'NotFoundError' ? `No camera found. ${byHand}`
           : e.name === 'NotReadableError' ? 'Another app is using the camera. Close it, then try again.'
-            : 'Body tracking didn\'t load. Check your connection and try again, or use the arrow keys.');
+            : 'Body tracking didn\'t load. Check your connection and try again.');
     }
     busy = false;
     showBar();
@@ -674,6 +690,22 @@ async function openStage(stage) {
     sheet.querySelector('[data-act="run"]').focus();
   }
 
+  // ----- fingers -----
+  on(el, 'pointerdown', e => {
+    woke = el.classList.contains('quiet'); // this touch only brings the buttons back
+    touched = performance.now();
+    el.classList.remove('quiet');
+    if (e.pointerType !== 'mouse' && e.target.matches('canvas')) finger = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  });
+  on(window, 'pointermove', e => {
+    if (finger?.id !== e.pointerId) return;
+    touched = performance.now();
+    push.x += (e.clientX - finger.x) / innerWidth * DRAG_FEET;
+    push.z -= (e.clientY - finger.y) / innerWidth * DRAG_FEET;
+    finger = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  });
+  for (const type of ['pointerup', 'pointercancel']) on(window, type, e => { if (finger?.id === e.pointerId) finger = null; });
+
   // ----- keys -----
   const keyName = e => (e.key.length === 1 ? e.key.toLowerCase() : e.key);
   on(window, 'keydown', e => {
@@ -708,7 +740,12 @@ async function openStage(stage) {
     close();
     return app.notice('The stage couldn\'t load. Check your connection, or try Chrome or Edge.', { timeout: 9000 });
   }
-  say('Look around with the arrow keys, or turn on the camera to walk it.');
+  say(phone ? 'Drag a finger to look around, or turn on the camera to walk it.' : 'Look around with the arrow keys, or turn on the camera to walk it.');
+  touched = performance.now();
   raf = requestAnimationFrame(frame);
-  if (savedCamera().on) toggleCamera();
+  // A start spot only fits the picture it was set in, so a phone has to be sideways first.
+  const upright = matchMedia('(orientation: portrait)');
+  const again = () => { if ((!phone || !upright.matches) && savedCamera().on && !tracker?.on && !busy) toggleCamera(); };
+  if (phone) on(upright, 'change', () => { touched = performance.now(); showBar(); again(); });
+  again();
 }

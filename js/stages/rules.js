@@ -294,6 +294,13 @@ export function arrivals(plan, path) {
 const SHARE = { GM: 1, M: 0.95, A: 0.85, B: 0.75, C: 0.6, D: 0.4 };
 export const stagePar = (stage, cls) => Math.round(stage.par / SHARE[cls] * 2) / 2;
 
+// How wide the picture is, in feet, when a phone's whole screen is shown on a TV. size is the TV's
+// diagonal in inches. The phone's shape rarely matches the TV's, so black bars fill the rest.
+export function mirrorWidth(size, long, short) {
+  const width = size / 12 * 16 / Math.hypot(16, 9);
+  return Math.min(width, width * 9 / 16 * long / short);
+}
+
 // The clear floor you need, in real feet, when each foot you move covers `gain` stage feet.
 export function roomNeeded(stage, gain) {
   const a = stage.area;
