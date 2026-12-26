@@ -219,7 +219,7 @@ for (const s of STAGES) {
     assert.equal(new Set(s.targets.map(t => t.id)).size, s.targets.length);
     assert.deepEqual(keepInside(s, s.start), s.start);
     const r = floorNeeded(s);
-    assert.ok(r.wide <= 6.5 && r.deep <= 5 && r.nearest >= 1.5);
+    assert.ok(r.wide <= 6.5 && r.deep <= 5 && r.nearest >= 5);
     assert.ok(stageRounds(s) >= 7);
   });
 }

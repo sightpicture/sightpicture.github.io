@@ -100,6 +100,10 @@ test('a typed brief shows up, and an empty one falls back to the usual words', (
 });
 test('stages that bring you too close to the screen say so', () => {
   const area = z1 => built({ targets: [paper('T1', 0, 40)], area: { x0: -5, x1: 5, z0: 0, z1 } });
-  assert.equal(tooClose(area(9)), '');
-  assert.match(tooClose(area(16)), /2 ft from the screen/);
+  assert.equal(tooClose(area(24)), '');
+  assert.match(tooClose(area(32)), /2 ft from the screen/);
+  // The same stage can fit from 10 feet and not from 6.
+  assert.equal(tooClose(area(16), 10), '');
+  assert.match(tooClose(area(16), 6), /2 ft from the screen/);
+  assert.match(finish(area(16), 6).warnings.join(), /area is deep/);
 });

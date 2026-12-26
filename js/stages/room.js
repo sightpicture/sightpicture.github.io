@@ -1,7 +1,8 @@
-// The one setup every stage uses, so there's nothing to tune: where you stand, how far each
-// step takes you, and the floor each stage needs.
+// The setup every stage uses: where you stand, how far each step takes you, and the floor each
+// stage needs. The only choice is how far back you start.
 
-export const START_FEET = 6;  // from the screen to your start spot. app.js says it too.
+export const STARTS = [6, 10]; // feet from the screen to your start spot. app.js says them too.
+export const START = 10;       // until you choose
 export const GAIN = 4;        // stage feet for each real foot you move
 export const CLOSEST = 3.5;   // nearer the screen than this, the camera often loses your hips
 // Every screen shows the same slice of the stage, 35 degrees across. That's a third more than a
@@ -13,13 +14,13 @@ export const SCREEN = { width: 6.3, distance: 10 }; // feet, for its shape only
 const round = feet => Math.ceil(feet * 2 - 0.01) / 2;
 // The floor a stage needs, in real feet: wide by deep, how close to the screen you get, and how
 // far behind the start spot you go.
-export function floorNeeded(stage) {
+export function floorNeeded(stage, start = START) {
   const a = stage.area, deep = (a.z1 - a.z0) / GAIN, behind = (stage.start.z - a.z0) / GAIN;
-  return { wide: round((a.x1 - a.x0) / GAIN), deep: round(deep), nearest: START_FEET + behind - deep, behind: round(behind), total: START_FEET + round(behind) };
+  return { wide: round((a.x1 - a.x0) / GAIN), deep: round(deep), nearest: start + behind - deep, behind: round(behind), total: start + round(behind) };
 }
 // Says so when a stage brings you too close to the screen, or '' when it doesn't.
-export function tooClose(stage) {
-  const { nearest } = floorNeeded(stage);
+export function tooClose(stage, start) {
+  const { nearest } = floorNeeded(stage, start);
   return nearest < CLOSEST ? `Its front edge is ${Math.max(0, Math.round(nearest * 2) / 2)} ft from the screen, where the camera can lose you.` : '';
 }
 export const feet = n => `${n} ft`;
@@ -36,14 +37,14 @@ export function dimensions(stage, high) {
 }
 
 // Your room from above, in real feet: the screen, your start spot and the floor you'll use.
-export function roomMap(stage) {
-  const f = floorNeeded(stage), a = stage.area, left = (a.x0 - stage.start.x) / GAIN, right = (a.x1 - stage.start.x) / GAIN;
-  const top = f.nearest, bottom = START_FEET + (stage.start.z - a.z0) / GAIN, side = Math.max(4.6, -left + 1.8, right + 5);
+export function roomMap(stage, start) {
+  const f = floorNeeded(stage, start), a = stage.area, left = (a.x0 - stage.start.x) / GAIN, right = (a.x1 - stage.start.x) / GAIN;
+  const top = f.nearest, bottom = start + (stage.start.z - a.z0) / GAIN, side = Math.max(4.6, -left + 1.8, right + 5);
   const at = right + 0.8;
-  return `<svg class="stage-map room-map" role="img" aria-label="Your room from above: ${floorText(stage)} of clear floor, with your start spot ${START_FEET} feet from the screen" viewBox="${-side} -1.5 ${side * 2} ${bottom + 3}">
+  return `<svg class="stage-map room-map" role="img" aria-label="Your room from above: ${floorText(stage)} of clear floor, with your start spot ${start} feet from the screen" viewBox="${-side} -1.5 ${side * 2} ${bottom + 3}">
     <rect class="m-wall" x="-2.4" y="-0.15" width="4.8" height="0.3"/><text y="-0.8">SCREEN</text>
     <rect class="m-area" x="${left}" y="${top}" width="${right - left}" height="${bottom - top}"/>
-    <rect class="m-start" x="-0.5" y="${START_FEET - 0.1}" width="1" height="0.2"/>
-    <g class="m-dims"><path d="M${at - 0.2} 0h.4M${at - 0.2} ${START_FEET}h.4M${at} 0V${START_FEET}M${left} ${bottom + 0.3}v.4M${right} ${bottom + 0.3}v.4M${left} ${bottom + 0.5}H${right}M${left - 0.6} ${top}h.4M${left - 0.6} ${bottom}h.4M${left - 0.4} ${top}V${bottom}"/>
-      <text class="m-after" x="${at + 0.3}" y="${START_FEET / 2}">${feet(START_FEET)} to start</text><text x="${(left + right) / 2}" y="${bottom + 1}">${feet(f.wide)}</text><text class="m-side" x="${left - 0.6}" y="${(top + bottom) / 2}">${feet(f.deep)}</text></g></svg>`;
+    <rect class="m-start" x="-0.5" y="${start - 0.1}" width="1" height="0.2"/>
+    <g class="m-dims"><path d="M${at - 0.2} 0h.4M${at - 0.2} ${start}h.4M${at} 0V${start}M${left} ${bottom + 0.3}v.4M${right} ${bottom + 0.3}v.4M${left} ${bottom + 0.5}H${right}M${left - 0.6} ${top}h.4M${left - 0.6} ${bottom}h.4M${left - 0.4} ${top}V${bottom}"/>
+      <text class="m-after" x="${at + 0.3}" y="${start / 2}">${feet(start)} to start</text><text x="${(left + right) / 2}" y="${bottom + 1}">${feet(f.wide)}</text><text class="m-side" x="${left - 0.6}" y="${(top + bottom) / 2}">${feet(f.deep)}</text></g></svg>`;
 }

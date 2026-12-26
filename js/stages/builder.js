@@ -53,8 +53,8 @@ function refill(box, html) {
 }
 
 // own: your saved stage, when changing one. from: the stage to copy, when starting from one.
-// open(stage) walks it, save(stage) and remove() change your list.
-export function renderBuilder(app, { key, own, from, back, open, save, remove }) {
+// start() is how far from the screen you stand, open(stage) walks it, save(stage) and remove() change your list.
+export function renderBuilder(app, { key, own, from, back, start, open, save, remove }) {
   if (now?.key !== key) {
     const saved = cleanStage(drafts(app)[key]);
     now = {
@@ -119,7 +119,7 @@ export function renderBuilder(app, { key, own, from, back, open, save, remove })
   }
   function check() {
     clearTimeout(timer);
-    const done = finish(s.stage);
+    const done = finish(s.stage, start());
     s.warnings = done.warnings;
     const n = s.stage.targets.length;
     q('.b-checks').innerHTML = `<p>${n ? `${plural(stageRounds(s.stage), 'round')}, ${plural(n, 'target')}. Par for a Grandmaster is about ${done.stage.par} seconds. It needs ${floorText(s.stage)} of floor.` : 'Add a target to get started.'}</p>

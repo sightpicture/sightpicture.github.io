@@ -59,7 +59,7 @@ for (const s of CLASSIFIERS) {
     for (const id of Object.values(s.brief).join(' ').match(/\b(PP|[TSWP])\d\b/g) || []) assert.ok(s.targets.some(t => t.id === id), id);
     assert.deepEqual(keepInside(s, s.start), s.start);
     const r = floorNeeded(s);
-    assert.ok(r.wide <= 6.5 && r.deep <= 5 && r.nearest >= 1.5);
+    assert.ok(r.wide <= 6.5 && r.deep <= 5 && r.nearest >= 5);
   });
 }
 test('the one-position classifiers show every target from the box, and the others make you move', () => {

@@ -218,13 +218,14 @@ function bestView(stage, seen) {
 }
 
 // The stage with its view and par worked out, and anything worth telling its builder.
-export function finish(stage) {
+// start is how far from the screen you stand, in feet.
+export function finish(stage, start) {
   const seen = shootFrom(stage), done = { ...stage, ...bestView(stage, seen), par: estimatePar(stage) };
-  return { stage: done, warnings: check(done, seen) };
+  return { stage: done, warnings: check(done, seen, start) };
 }
 
 const names = ids => (ids.length < 2 ? ids.join('') : `${ids.slice(0, -1).join(', ')} and ${ids.at(-1)}`);
-function check(stage, seen) {
+function check(stage, seen, start) {
   const out = [], a = stage.area;
   const say = (ids, one, many) => { if (ids.length) out.push(`${names(ids)} ${ids.length > 1 ? many : one}`); };
   const illegal = stage.targets.filter(t => !isSteel(t) && !legal(t)).map(t => t.id);
@@ -242,7 +243,7 @@ function check(stage, seen) {
     return Array.from({ length: n + 1 }, (_, i) => (i / n - 0.5) * w.w).some(d => inArea(w.x + d * Math.cos(turn), w.z + d * Math.sin(turn)));
   };
   if (stage.walls.some(crossesArea) || stage.barrels.some(([x, z]) => inArea(x, z, BARREL_R - 0.2))) out.push('A wall or barrel is inside the shooting area. Nothing stops you from walking through it.');
-  if (tooClose(stage)) out.push(`The shooting area is deep. ${tooClose(stage)}`);
+  if (tooClose(stage, start)) out.push(`The shooting area is deep. ${tooClose(stage, start)}`);
   return out;
 }
 
