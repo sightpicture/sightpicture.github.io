@@ -706,13 +706,27 @@ function renderInstructions() {
       <h3>Shoot a stage</h3>
       <ol class="prose">
         <li>Open the app on a laptop and plug it into a TV or monitor with a cable. Wireless casting adds delay.</li>
-        <li>On the <strong>Stages</strong> tab, pick a stage. Enter your screen size and how far back you'll stand, so the targets are drawn at the right size. On a small monitor, stand closer.</li>
-        <li>Press <strong>Open the stage</strong>. Turn on the camera and point it so it sees your shoulders and hips, then press <strong>Set my start spot</strong> and go stand there. The arrow keys work too.</li>
+        <li>On the <strong>Stages</strong> tab, pick a stage. Its page shows the floor you need. Every stage starts 6 feet from the screen, and each foot you move is 4 feet on the stage.</li>
+        <li>Press <strong>Open the stage</strong>. Turn on the camera and point it so it sees your shoulders and hips, then press <strong>Set my start spot</strong> and go stand there. A piece of tape on the floor helps you find it again. The arrow keys work too.</li>
+        <li>You only do that once. The next stage turns the camera on and uses the same start spot, also after you close the app. If the camera has moved a little, stand still on your spot when you start a run and it's set again. If it has moved a lot, press <strong>Set my start spot</strong>.</li>
         <li>The view tilts down by itself when you get close to a low target, like steel behind a barrel. Press <strong>F</strong> to look farther down and <strong>R</strong> to look up.</li>
+        <li>The view turns toward the targets you can shoot from where you stand. To see farther to a side, turn your upper body that way with the camera on, or press <strong>Q</strong> or <strong>E</strong>. Face the screen squarely when you set your start spot.</li>
+        <li>White targets are no-shoots, and black paint is hard cover: treat it as a wall. Every target leaves at least USPSA's minimum of A-zone open.</li>
+        <li>Read the stage brief, on the stage's page or under <strong>Brief</strong>. It covers where you start, what you do and how it's scored.</li>
+        <li>Walls are solid. Press <strong>Mesh walls</strong> for the see-through orange kind most clubs use.</li>
         <li>Walk the stage, then press <strong>Plan</strong> to choose your positions, target order and reloads.</li>
         <li>Press <strong>Start run</strong> and go to your start spot. After the start beep, shoot your plan. The double beep is your par.</li>
         <li>See your path drawn over your plan, and mark the run clean or not.</li>
       </ol>
+      <h4>Build your own stage</h4>
+      <ul class="prose">
+        <li>On the <strong>Stages</strong> tab, tap <strong>New stage</strong>, or open a stage and tap <strong>Copy it to change it</strong>.</li>
+        <li>Tap a button above the map to add a target, no-shoot, wall, barrel or shooting box, then drag it into place. Tap anything on the map to change it. The arrow keys move what's selected, and Delete removes it.</li>
+        <li>Select a paper target to paint hard cover on it or hang no-shoots in front.</li>
+        <li>Drag the blue dot around the shooting area to see which targets you can shoot from each spot.</li>
+        <li>Tap an empty part of the map to set the name, the size of the shooting area and the stage brief.</li>
+        <li><strong>Walk it</strong> opens the stage before you save it. Your stages are saved on this device only.</li>
+      </ul>
       <p class="hint">A slide clicker's forward button starts and stops a run from where you stand. Camera pictures stay on your computer and are never saved. The camera's first use downloads about 20 MB.</p>
     </section>
 
@@ -746,7 +760,7 @@ function renderStagesTab(show) {
   const hash = location.hash;
   stagesLoading ??= import('./stages/ui.js').then(ui => {
     ui.init({
-      store, view, notice, notFound, route, keepAwake, beepOpts, delayRange, cls,
+      store, view, notice, notFound, route, keepAwake, beepOpts, delayRange, cls, esc,
       talk: () => state.settings.voice && voice.supported,
     });
     return ui;
@@ -766,7 +780,7 @@ function route(scroll = true) {
   const decode = x => { try { return decodeURIComponent(x); } catch { return x; } };
   const id = decode(a), id2 = decode(b);
   const tab = {
-    drill: 'drills', 'drill-edit': 'drills', routine: 'routines', 'routine-edit': 'routines', wall: 'instructions', stage: 'stages',
+    drill: 'drills', 'drill-edit': 'drills', routine: 'routines', 'routine-edit': 'routines', wall: 'instructions', stage: 'stages', 'stage-edit': 'stages',
   }[name] || name;
   document.querySelectorAll('.tabs a').forEach(t => t.setAttribute('aria-current', t.dataset.tab === tab ? 'page' : 'false'));
   $('#view').onclick = null;
@@ -775,6 +789,7 @@ function route(scroll = true) {
     drills: renderDrills, drill: () => renderDrill(id), 'drill-edit': () => renderDrillEdit(id, id2),
     routines: renderRoutines, routine: () => renderRoutine(id), 'routine-edit': () => renderRoutineEdit(id, id2),
     stages: () => renderStagesTab(ui => ui.renderStages()), stage: () => renderStagesTab(ui => ui.renderStage(id)),
+    'stage-edit': () => renderStagesTab(ui => ui.renderStageEdit(id, id2)),
     timer: renderTimer, instructions: renderInstructions, wall: renderInstructions,
   }[name] || renderDrills)();
   const section = tab === 'instructions' && id && document.getElementById('how-' + id);

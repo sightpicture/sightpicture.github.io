@@ -11,7 +11,7 @@
 //
 // This worker sits at the site root, but it only handles this app's own files.
 // Anything else on sightpicture.github.io goes straight to the network.
-const VERSION = 'dryfire-v12';
+const VERSION = 'dryfire-v21';
 const PREFIX = 'dryfire-';
 const FILES = [
   './',
@@ -23,7 +23,13 @@ const FILES = [
   'js/timer.js',
   'js/stages/ui.js',
   'js/stages/rules.js',
+  'js/stages/room.js',
   'js/stages/stages.js',
+  'js/stages/classifiers.js',
+  'js/stages/targets.js',
+  'js/stages/brief.js',
+  'js/stages/custom.js',
+  'js/stages/builder.js',
   'js/stages/scene.js',
   'js/stages/track.js',
   'DRILLS.md',
@@ -38,7 +44,7 @@ const DATA = 'DRILLS.md';
 
 // Big libraries for the Stages tab. Each is saved the first time it's used, not at install,
 // so phones that only run drills never download them. Bump VENDOR when one changes.
-const VENDOR = 'stages-vendor-1';
+const VENDOR = 'stages-vendor-3';
 const VENDOR_PREFIX = 'stages-vendor-';
 const VENDOR_FILES = [
   'vendor/three/three.min.js',

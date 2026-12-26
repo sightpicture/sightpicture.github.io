@@ -2,30 +2,43 @@
 // walkthrough, plan, run and review. app.js loads this file the first time it's needed
 // and passes in `app`: saved data, settings and helpers it shares with the drills.
 import { STAGES } from './stages.js';
+import { CLASSIFIERS } from './classifiers.js';
+import { briefFor } from './brief.js';
+import { cleanStages, isMine, refitPlan } from './custom.js';
+import { renderBuilder } from './builder.js';
 import {
-  visibleFrom, keepInside, reach, lookDown, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roomNeeded, wallBoxes, BARREL_R,
+  wallEnds, visibleFrom, keepInside, reach, heading, spanOf, lookDown, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roundsFor, wallBoxes, BARREL_R,
 } from './rules.js';
+import { START_FEET, GAIN, SCREEN, floorText, tooClose, roomMap, dimensions, dimsRoom } from './room.js';
 import { unlock, runDrill, now, voice } from '../timer.js';
 
 const MAX_RUNS = 50;        // kept for each stage
 const AFTER_PAR = 2;        // seconds a run keeps recording past the par
 const WALK_SECONDS = 300;
 const WALK_SPEED = 9;       // stage feet a second with the arrow keys
-const LOOK_MS = 250;        // how quickly the view tilts
-const LOOK_SPEED = 0.35;    // radians a second with R and F
-const HOME_FEET = 2;        // stage feet from the start that counts as on your start spot
+const LOOK_MS = 250;        // how quickly the view turns and tilts
+const LOOK_SPEED = 0.35;    // radians a second with R and F, and twice that with Q and E
+const NEAR_HOME = 2.5;      // real feet from it that mean the camera or the spot has moved a bit
+const STILL = 0.25;         // real feet you can sway and still be standing still
+const TURN_SPEED = 0.6;      // radians a second, the fastest the view turns by itself
+const LOOK_PAST = 0.17;     // radians past the last target you can turn
+const HOME_FEET = 0.6;      // real feet from your start spot that count as on it
 
 const SETUP = {
-  size: { label: 'Screen size, corner to corner (inches)', note: 'A TV or any monitor.', min: 10, max: 150, step: 1, start: 65 },
-  distance: { label: 'How far back you start (feet)', note: 'From the screen to your eyes.', min: 2, max: 30, step: 0.5, start: 10 },
-  gain: { label: 'Stage feet for each foot you move', note: '1 is real life. At 4, a 3-foot step covers 12 feet of the stage.', min: 1, max: 10, step: 0.5, start: 4 },
   mag: { label: 'Rounds per mag', note: 'Used to work out your reloads.', min: 5, max: 40, step: 1, start: 10 },
 };
 
 let app = null;
 export const init = a => { app = a; };
 
-const stageById = id => STAGES.find(s => s.id === id);
+// The list's sections, in order.
+const mine = () => cleanStages(app.store.get('my-stages', []));
+const groups = () => [
+  { title: 'My stages', stages: mine(), action: '<a class="small-btn" href="#/stage-edit/new">New stage</a>', empty: 'Build your own stage, or open any stage below and copy it to change it.' },
+  { title: 'Built-in stages', stages: STAGES },
+  { title: 'USPSA classifiers', note: 'Laid out from USPSA\'s official stage sheets, for practice. This app isn\'t made or endorsed by USPSA, and runs here don\'t count toward a classification.', stages: CLASSIFIERS },
+];
+const stageById = id => groups().flatMap(g => g.stages).find(s => s.id === id);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const sec = n => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
@@ -33,12 +46,21 @@ const sec = n => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 const object = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 function setup() {
   const saved = object(app.store.get('stage-setup', {}));
-  const out = { limit: !!saved.limit, marks: saved.marks !== false };
+  const out = { limit: !!saved.limit, marks: saved.marks !== false, mesh: !!saved.mesh };
   for (const [k, f] of Object.entries(SETUP)) out[k] = Number.isFinite(saved[k]) && saved[k] >= f.min && saved[k] <= f.max ? saved[k] : f.start;
   return out;
 }
 const saveSetup = change => app.store.set('stage-setup', { ...setup(), ...change });
-const planFor = stage => cleanPlan(stage, object(app.store.get('stage-plans', {}))[stage.id]);
+// The camera and your start spot carry over from stage to stage:
+// {on, camera, distance, home: {u, near, turn}}, see track.js.
+const savedCamera = () => object(app.store.get('stage-camera', {}));
+const saveCamera = change => app.store.set('stage-camera', { ...savedCamera(), ...change });
+function savedHome(camera) {
+  const s = savedCamera(), { u, near, turn } = object(s.home);
+  return s.camera === camera && s.distance === START_FEET && [u, near, turn].every(Number.isFinite) && near > 0 ? { u, near, turn } : null;
+}
+// Your own stages can change after you plan them, so their plans are checked against the layout.
+const planFor = stage => (isMine(stage.id) ? refitPlan : cleanPlan)(stage, object(app.store.get('stage-plans', {}))[stage.id]);
 function savePlan(stage, plan) {
   app.store.set('stage-plans', { ...object(app.store.get('stage-plans', {})), [stage.id]: plan });
 }
@@ -49,6 +71,8 @@ function runsFor(stage) {
 function saveRun(stage, run) {
   app.store.set('stage-runs', { ...object(app.store.get('stage-runs', {})), [stage.id]: [run, ...runsFor(stage)].slice(0, MAX_RUNS) });
 }
+// A classifier shot in strings is a stage for each string. These are all of them, in order.
+const stringsOf = stage => (stage.whole ? groups().flatMap(g => g.stages).filter(s => s.whole === stage.whole) : [stage]);
 const bestPar = stage => runsFor(stage).filter(r => r.clean).reduce((b, r) => Math.min(b, r.par), Infinity);
 function parFor(stage) {
   const p = object(app.store.get('stage-pars', {}))[`${stage.id}:${app.cls()}`];
@@ -70,37 +94,51 @@ export function renderStages() {
     <h2 class="title">Stages</h2>
     <p class="lede">Walk a stage on your TV or monitor, make a plan, then shoot your plan on the beep.</p>
     ${tooSmall()}
-    <ul class="rows">${STAGES.map(s => {
-      const best = bestPar(s);
+    ${groups().filter(g => g.stages.length || g.empty).map(g => `<div class="group-head"><h3 class="group-name">${g.title}</h3>${g.action || ''}</div>${g.note ? `<p class="hint">${g.note}</p>` : ''}${g.stages.length ? '' : `<p class="hint empty">${g.empty}</p>`}<ul class="rows">${g.stages.filter(s => !(s.string > 1)).map(s => {
+      const best = stringsOf(s).reduce((n, x) => n + bestPar(x), 0), whole = s.whole ?? s;
       return `<li><a class="row" href="#/stage/${s.id}">
-        <span class="row-main"><span class="row-title">${s.title}</span><span class="row-sub">${plural(stageRounds(s), 'round')}, ${plural(s.targets.length, 'target')}</span></span>
+        <span class="row-main"><span class="row-title">${app.esc(s.title)}</span><span class="row-sub">${plural(stageRounds(whole), 'round')}, ${plural(s.targets.length, 'target')}${s.strings ? `, ${s.strings} strings` : ''}<br>Floor ${floorText(s)}${tooClose(s) ? ', gets close to the screen' : ''}</span></span>
         <span class="row-count">${best < Infinity ? `Best clean par<br><strong>${sec(best)}s</strong>` : 'Not shot clean yet'}</span></a></li>`;
-    }).join('')}</ul>`);
+    }).join('')}</ul>`).join('')}`);
 }
 
 // ---------- one stage's page ----------
+const briefHtml = stage => `<dl class="brief">${briefFor(stage.whole ?? stage).map(p => `<div><dt>${p.name}</dt><dd>${app.esc(p.text)}</dd></div>`).join('')}</dl>`;
 export function renderStage(id) {
   const stage = stageById(id);
   if (!stage) return app.notFound('That stage isn\'t in the list.', '#/stages', 'Stages');
   const s = setup(), runs = runsFor(stage), plan = planFor(stage);
   app.view(`
     <a class="back" href="#/stages">‹ Stages</a>
-    <h2 class="title">${stage.title}</h2>
-    <p class="lede">${stage.about}</p>
+    <h2 class="title">${app.esc(stage.title)}</h2>
+    <p class="lede">${app.esc((stage.whole ?? stage).about)}</p>
     ${tooSmall()}
+    ${stage.strings ? `<nav class="strings" aria-label="Strings">${stringsOf(stage).map(s => `<a href="#/stage/${s.id}"${s === stage ? ' aria-current="page"' : ''}>String ${s.string}</a>`).join('')}</nav>
+    <p class="hint">${app.esc(stage.about)} Each string has its own plan, par and runs.</p>` : ''}
     <svg class="stage-map small" role="img" aria-label="The stage from above"></svg>
-    <p class="hint">${plural(stageRounds(stage), 'round')}, ${plural(stage.targets.length, 'target')}. ${plan.length ? `Your plan: ${plural(plan.length, 'position')}.` : 'No plan yet. You make one on the stage.'}</p>
+    <p class="hint">The blue sizes are real feet on your floor.</p>
+    <p class="map-key"><span class="k-cover"></span> Hard cover <span class="k-noshoot"></span> No-shoot in front</p>
+    <p class="hint">${plural(stageRounds(stage), 'round')}, ${plural(stage.targets.filter(roundsFor).length, 'target')}. ${plan.length ? `Your plan: ${plural(plan.length, 'position')}.` : 'No plan yet. You make one on the stage.'}</p>
+    <p class="actions b-item-actions">${isMine(stage.id) ? `<a class="small-btn" href="#/stage-edit/${stage.id}">Edit stage</a>` : ''}
+      <a class="small-btn" href="#/stage-edit/new/${stage.id}">Copy it to change it</a></p>
+    <h3 class="group-name">Stage brief</h3>
+    ${briefHtml(stage)}
+    ${stage.source ? `<p class="hint">Written for this app from classifier ${stage.source.number}. <a href="${stage.source.url}" target="_blank" rel="noopener">Official USPSA stage sheet (PDF)</a></p>` : ''}
+    <h3 class="group-name">Par time</h3>
     <div class="par">
       <button type="button" class="adj" data-par="-0.5" aria-label="Lower par by half a second">−0.5</button>
       <div class="par-read"><div class="par-num" aria-live="polite">${sec(parFor(stage))}</div><div class="par-cap">Par, seconds. A starting point: change it to suit you.</div></div>
       <button type="button" class="adj" data-par="0.5" aria-label="Raise par by half a second">+0.5</button>
     </div>
-    <h3 class="group-name">Your screen and room</h3>
+    <h3 class="group-name">Your room</h3>
+    ${roomMap(stage)}
+    <p class="hint">Start ${START_FEET} feet from the screen, with ${floorText(stage)} of clear floor. ${GAIN} feet of the stage is 1 foot of your floor.</p>
+    ${tooClose(stage) ? `<p class="panel-note">${tooClose(stage)}</p>` : ''}
+    <h3 class="group-name">Options</h3>
     <div class="form stage-setup">
       ${Object.entries(SETUP).map(([k, f]) => `<label>${f.label}<input type="number" inputmode="decimal" data-setup="${k}" min="${f.min}" max="${f.max}" step="${f.step}" value="${s[k]}"><small>${f.note}</small></label>`).join('')}
       <label class="check"><input type="checkbox" data-flag="limit" ${s.limit ? 'checked' : ''}> Limit the walkthrough to 5 minutes</label>
       <label class="check"><input type="checkbox" data-flag="marks" ${s.marks ? 'checked' : ''}> Show position numbers on the ground during a run</label>
-      <p class="hint" data-room></p>
     </div>
     <p class="safety"><strong>Dry fire only.</strong> Unloaded gun, checked twice. No live ammo in the room. Clear the floor where you'll be moving.</p>
     ${runs.length ? `<h3 class="group-name">Your runs</h3><ul class="rows">${runs.slice(0, 10).map(r => `<li class="row"><span class="row-main"><span class="row-title">${r.clean ? 'Clean' : 'Not clean'}</span><span class="row-sub">${new Date(r.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${r.of ? `, reached ${r.reached} of ${plural(r.of, 'position')}` : ''}</span></span><span class="row-count">Par ${sec(r.par)}s</span></li>`).join('')}</ul>` : ''}
@@ -108,19 +146,12 @@ export function renderStage(id) {
 
   const box = document.getElementById('view');
   drawMap(box.querySelector('.stage-map'), stage, { plan });
-  const room = () => {
-    const now = setup(), r = roomNeeded(stage, now.gain), left = now.distance - r.deep;
-    box.querySelector('[data-room]').textContent = `You'll need clear floor about ${Math.ceil(r.wide)} feet wide and ${Math.ceil(r.deep)} feet deep.`
-      + (left < 2 ? ' That brings you too close to the screen. Start farther back or raise the stage feet.' : '');
-  };
-  room();
   box.querySelector('.stage-setup').onchange = e => {
     const f = e.target;
-    if (f.dataset.flag) return saveSetup({ [f.dataset.flag]: f.checked });
+    if (f.dataset.flag) { saveSetup({ [f.dataset.flag]: f.checked }); return; }
     const rule = SETUP[f.dataset.setup], v = Number(f.value);
     if (f.value !== '' && v >= rule.min && v <= rule.max) saveSetup({ [f.dataset.setup]: v });
     else { f.value = setup()[f.dataset.setup]; app.notice(`Use a number from ${rule.min} to ${rule.max}.`, { timeout: 4000 }); }
-    room();
   };
   box.onclick = e => {
     const b = e.target.closest('[data-par]');
@@ -131,24 +162,44 @@ export function renderStage(id) {
   };
 }
 
+// ---------- build or change your own stage ----------
+export function renderStageEdit(id, fromId) {
+  const own = id === 'new' ? null : mine().find(s => s.id === id), from = id === 'new' && fromId ? stageById(fromId) : null;
+  if ((id !== 'new' && !own) || (fromId && !from)) return app.notFound('That stage isn\'t in the list.', '#/stages', 'Stages');
+  renderBuilder(app, {
+    key: from ? `new/${from.id}` : id, own, from, open: openStage,
+    back: own || from ? `#/stage/${(own || from).id}` : '#/stages',
+    save: stage => app.store.set('my-stages', own ? mine().map(s => (s.id === stage.id ? stage : s)) : [stage, ...mine()]),
+    remove: () => {
+      app.store.set('my-stages', mine().filter(s => s.id !== own.id));
+      for (const k of ['stage-plans', 'stage-runs', 'stage-pars']) {
+        app.store.set(k, Object.fromEntries(Object.entries(object(app.store.get(k, {}))).filter(([at]) => at.split(':')[0] !== own.id)));
+      }
+    },
+  });
+}
+
 // ---------- the map ----------
 // path: how you moved on a run. chosen: the position being worked on.
 function drawMap(svg, stage, { plan = [], chosen = -1, path = null }) {
-  const a = stage.area, far = Math.max(...stage.targets.map(t => t.z)) + 3;
-  const wide = Math.max(-a.x0, a.x1, ...stage.targets.map(t => Math.abs(t.x) + 2)) + 2;
-  svg.setAttribute('viewBox', `${-wide} ${-far} ${wide * 2} ${far + 3.5}`);
+  const a = stage.area, things = [...stage.targets, ...(stage.noshoots || []), ...(stage.barrels || []).map(([x, z]) => ({ x, z })), ...(stage.walls || []).flatMap(wallEnds)];
+  const far = Math.max(a.z1, ...things.map(o => o.z)) + 3, near = Math.min(0, a.z0);
+  const wide = Math.max(-a.x0 + 5, a.x1, ...things.map(o => Math.abs(o.x) + 1.5)) + 2;
+  svg.setAttribute('viewBox', `${-wide} ${-far} ${wide * 2} ${far - near + dimsRoom(far - near)}`);
   const at = (x, z) => `${x.toFixed(2)},${(-z).toFixed(2)}`;
   const line = (points, cls) => `<polyline class="${cls}" points="${points.map(p => at(p.x, p.z)).join(' ')}"/>`;
   const me = plan[chosen], sees = me ? visibleFrom(stage, me) : [];
   const owner = id => plan.findIndex(p => p.targets.includes(id));
   svg.innerHTML = `
-    <rect class="m-area" x="${a.x0}" y="${-a.z1}" width="${a.x1 - a.x0}" height="${a.z1 - a.z0}"/>
+    <rect class="m-area${stage.boxes?.length ? ' loose' : ''}" x="${a.x0}" y="${-a.z1}" width="${a.x1 - a.x0}" height="${a.z1 - a.z0}"/>
+    ${(stage.boxes || []).map(b => `<rect class="m-box" x="${b.x0}" y="${-b.z1}" width="${b.x1 - b.x0}" height="${b.z1 - b.z0}"/>`).join('')}
     ${(stage.walls || []).map(w => {
       // A port shows as a gap in the wall.
       const parts = w.port ? wallBoxes(w).slice(0, 2) : wallBoxes(w);
-      return parts.map(b => `<rect class="m-wall" x="${b.x0}" y="${-w.z - 0.3}" width="${b.x1 - b.x0}" height="0.6"/>`).join('');
+      return parts.map(b => `<rect class="m-wall" x="${b.x0}" y="${-w.z - 0.3}" width="${b.x1 - b.x0}" height="0.6"${w.turn ? ` transform="rotate(${-w.turn} ${w.x} ${-w.z})"` : ''}/>`).join('');
     }).join('')}
     ${(stage.barrels || []).map(([x, z]) => `<circle class="m-barrel" cx="${x}" cy="${-z}" r="${BARREL_R}"/>`).join('')}
+    ${dimensions(stage, far - near)}
     ${path?.length > 1 ? line(path, 'm-path') : ''}
     ${plan.length ? line([stage.start, ...plan], 'm-plan') : ''}
     ${me ? stage.targets.filter(t => sees.includes(t.id)).map(t => line([me, t], me.targets.includes(t.id) ? 'm-sight on' : 'm-sight')).join('') : ''}
@@ -156,8 +207,10 @@ function drawMap(svg, stage, { plan = [], chosen = -1, path = null }) {
     <text class="m-label" x="${stage.start.x}" y="${-stage.start.z + 1.9}">START</text>
     ${stage.targets.map(t => {
       const n = owner(t.id);
-      return `<g class="m-target${n >= 0 ? ' on' : ''}" data-target="${t.id}"><circle cx="${t.x}" cy="${-t.z}" r="1.05"/><text x="${t.x}" y="${-t.z}">${t.id}</text></g>`;
+      return `<g class="m-target${n >= 0 ? ' on' : ''}${roundsFor(t) ? '' : ' idle'}" data-target="${t.id}"><circle cx="${t.x}" cy="${-t.z}" r="1.05"/><text x="${t.x}" y="${-t.z}">${t.id}</text>
+        ${t.cover ? `<circle class="m-cover" cx="${t.x + 0.95}" cy="${-t.z - 0.85}" r="0.42"/>` : ''}${t.noshoots ? `<circle class="m-noshoot" cx="${t.x - 0.95}" cy="${-t.z - 0.85}" r="0.42"/>` : ''}</g>`;
     }).join('')}
+    ${(stage.noshoots || []).map(n => `<circle class="m-noshoot" cx="${n.x}" cy="${-n.z}" r="0.7"/>`).join('')}
     ${plan.map((p, i) => `<g class="m-pos${i === chosen ? ' on' : ''}" data-pos="${i}"><circle cx="${p.x}" cy="${-p.z}" r="1.15"/><text x="${p.x}" y="${-p.z}">${i + 1}</text></g>`).join('')}`;
 }
 
@@ -187,7 +240,8 @@ async function openStage(stage) {
   let scene = null, tracker = null, raf = 0, last = performance.now(), busy = false;
   let run = null, lastRun = null, peek = null, walkEnds = cfg.limit ? performance.now() + WALK_SECONDS * 1000 : 0;
   let feet = { ...stage.start }, moved = { x: 0, z: 0 }, drag = -1;
-  let down = 0, tilt = 0; // looking down: where the view is now, and what R and F added
+  let down = 0, tilt = 0;   // looking down: where the view is now, and what R and F added
+  let ahead = null, turned = 0; // looking sideways: toward the targets, and what Q and E added
   const keys = new Set();
   const say = text => { const m = q('.st-msg'); if (m.textContent !== text) m.textContent = text; };
   const talk = text => (app.talk() ? voice.say(text) : Promise.resolve());
@@ -221,23 +275,14 @@ async function openStage(stage) {
     if (peek && (x || z || Math.hypot(you.side - peek.side, you.forward - peek.forward) > 0.5)) peek = null;
     if (peek) { feet = peek.at; return; }
     if (sheet.hidden) { moved.x += x * WALK_SPEED * dt; moved.z += z * WALK_SPEED * dt; }
-    const base = { x: stage.start.x + you.side * cfg.gain, z: stage.start.z + you.forward * cfg.gain };
+    const base = { x: stage.start.x + you.side * GAIN, z: stage.start.z + you.forward * GAIN };
     feet = keepInside(stage, { x: base.x + moved.x, z: base.z + moved.z });
     // Keys stop at the edge instead of building up distance past it.
     if (x || z) moved = { x: feet.x - base.x, z: feet.z - base.z };
   }
-  // The screen's real size, from its diagonal and how much of it the page fills.
-  function screenNow() {
-    const full = document.fullscreenElement ? Math.hypot(innerWidth, innerHeight) : Math.max(Math.hypot(screen.width, screen.height), Math.hypot(innerWidth, innerHeight));
-    const you = tracker?.ready ? tracker.at : { side: 0, forward: 0 };
-    // With the keys, the picture still opens up as you move forward, the way it does on camera.
-    const forward = tracker?.ready ? you.forward : (feet.z - stage.start.z) / cfg.gain;
-    return { width: cfg.size / 12 * innerWidth / full, distance: Math.max(1.5, cfg.distance - forward), side: you.side };
-  }
-
   function frame(t) {
     raf = requestAnimationFrame(frame);
-    const dt = Math.min(0.1, (t - last) / 1000);
+    const dt = Math.min(0.25, (t - last) / 1000); // a slow frame, but not a tab you left
     last = t;
     tracker?.step(dt);
     locate(dt);
@@ -255,11 +300,23 @@ async function openStage(stage) {
       else if (q('.st-msg').textContent.startsWith('The camera can\'t see')) say('');
     }
     if (!sheet.hidden) return;
-    const size = screenNow();
+    const size = { ...SCREEN, side: tracker?.ready ? tracker.at.side : 0 };
     tilt = Math.max(-0.4, Math.min(0.6, tilt + (keys.has('f') - keys.has('r')) * LOOK_SPEED * dt));
-    const want = Math.max(-0.15, Math.min(0.8, lookDown(stage, feet, reach(size, innerWidth / innerHeight)) + tilt));
-    down += (want - down) * (1 - Math.exp(-dt * 1000 / LOOK_MS));
-    scene.draw(feet, size, t / 1000, down);
+    const view = reach(size, innerWidth / innerHeight), ease = 1 - Math.exp(-dt * 1000 / LOOK_MS);
+    // It holds until something you can shoot from here is off screen, and then turns just enough.
+    // Your own turning is added to that, but never far past
+    // the last target on that side. Your own turning is smoothed already, so it shows at once.
+    const body = tracker?.ready ? tracker.turn : 0;
+    const to = heading(stage, feet, view, ahead ?? undefined), span = spanOf(feet, stage.targets.filter(o => o.z > feet.z)) ?? { lo: to, hi: to };
+    // It pans gently by itself, and faster when you turn that way too.
+    const most = (TURN_SPEED + (ahead != null && body * (to - ahead) > 0 ? 3 * Math.abs(body) : 0)) * dt;
+    ahead = ahead == null ? to : ahead + Math.max(-most, Math.min(most, (to - ahead) * ease));
+    const lo = Math.min(ahead, span.lo) - LOOK_PAST, hi = Math.max(ahead, span.hi) + LOOK_PAST;
+    turned = Math.max(lo - ahead, Math.min(hi - ahead, turned + (keys.has('e') - keys.has('q')) * 2 * LOOK_SPEED * dt));
+    const turn = Math.max(lo, Math.min(hi, ahead + body + turned));
+    const want = Math.max(-0.15, Math.min(0.8, lookDown(stage, feet, view, turn) + tilt));
+    down += (want - down) * ease;
+    scene.draw(feet, size, t / 1000, turn, down);
   }
 
   // ----- buttons along the bottom -----
@@ -267,13 +324,15 @@ async function openStage(stage) {
     bar.innerHTML = mode === 'run'
       ? '<button type="button" class="st-btn stop" data-act="stop">Stop</button>'
       : `<button type="button" class="st-btn main" data-act="run">Start run</button>
+        <button type="button" class="st-btn" data-act="brief">Brief</button>
         <button type="button" class="st-btn" data-act="plan">Plan</button>
         <button type="button" class="st-btn" data-act="here">Add position here</button>
         <button type="button" class="st-btn" data-act="camera">${tracker?.on ? 'Turn off camera' : 'Turn on camera'}</button>
         <button type="button" class="st-btn" data-act="home">${tracker?.on ? 'Set my start spot' : 'Back to the start'}</button>
+        ${stage.walls?.length ? `<button type="button" class="st-btn" data-act="walls">${cfg.mesh ? 'Solid walls' : 'Mesh walls'}</button>` : ''}
         ${tracker?.log.length ? '<button type="button" class="st-btn" data-act="log">Save tracking log</button>' : ''}
         <button type="button" class="st-btn" data-act="close">Close</button>`;
-    for (const b of bar.children) b.disabled = busy && b.dataset.act !== 'close';
+    for (const b of bar.querySelectorAll('button')) b.disabled = busy && b.dataset.act !== 'close';
   }
   function showSheet(html) {
     sheet.hidden = html == null;
@@ -286,6 +345,12 @@ async function openStage(stage) {
     stop: () => stopRun(),
     close: () => close(),
     plan: () => showPlan(),
+    brief: () => {
+      showSheet(`<svg class="stage-map" role="img" aria-label="The stage from above"></svg><div class="st-side"><h2 class="title">${app.esc(stage.title)}</h2>${briefHtml(stage)}
+        <div class="st-actions"><button type="button" class="st-btn main" data-act="stage">Back to the stage</button><button type="button" class="st-btn" data-act="plan">Plan</button></div></div>`);
+      drawMap(sheet.querySelector('.stage-map'), stage, { plan });
+    },
+    walls: () => { cfg.mesh = !cfg.mesh; saveSetup({ mesh: cfg.mesh }); scene.showWalls(cfg.mesh); showBar(); },
     stage: () => { showSheet(null); scene.showMarks(plan); say(plan.length ? 'Walk your plan, then start your run.' : ''); },
     here: () => {
       addPosition(feet);
@@ -296,7 +361,7 @@ async function openStage(stage) {
     camera: () => toggleCamera(),
     home: () => goHome(),
     log: () => {
-      const url = URL.createObjectURL(new Blob([tracker.logFile({ stage: stage.id, gain: cfg.gain, screen: cfg.size })], { type: 'application/json' }));
+      const url = URL.createObjectURL(new Blob([tracker.logFile({ stage: stage.id, gain: GAIN })], { type: 'application/json' }));
       const a = Object.assign(document.createElement('a'), { href: url, download: 'tracking-log.json' });
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -323,7 +388,7 @@ async function openStage(stage) {
 
   // ----- camera -----
   async function toggleCamera() {
-    if (tracker?.on) { tracker.stop(); video.hidden = true; say('Camera off. Move with the arrow keys.'); return showBar(); }
+    if (tracker?.on) { tracker.stop(); video.hidden = true; saveCamera({ on: false }); say('Camera off. Move with the arrow keys.'); return showBar(); }
     if (!navigator.mediaDevices?.getUserMedia) return say('This browser can\'t use a camera here. Move with the arrow keys.');
     busy = true;
     showBar();
@@ -335,7 +400,10 @@ async function openStage(stage) {
       tracker.onEnded = () => { video.hidden = true; say('The camera stopped. Turn it on again, or use the arrow keys.'); showBar(); };
       await tracker.start();
       video.hidden = false;
-      say('Camera on. Press "Set my start spot", then go stand there.');
+      saveCamera({ on: true });
+      const home = savedHome(tracker.camera);
+      if (home) { tracker.useHome(home, START_FEET); moved = { x: 0, z: 0 }; }
+      say(home ? 'Camera on, with the start spot from last time. If the camera or the spot has moved, press "Set my start spot".' : 'Camera on. Press "Set my start spot", then go stand there.');
     } catch (e) {
       if (!open) return;
       console.warn('Camera:', e);
@@ -352,19 +420,24 @@ async function openStage(stage) {
     const t = setTimeout(() => { signal?.removeEventListener('abort', stop); ok(); }, ms);
     if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
   });
+  async function setSpot(still) {
+    const ok = await tracker.setHome(START_FEET, still);
+    if (ok) saveCamera({ camera: tracker.camera, distance: START_FEET, home: tracker.home });
+    return ok;
+  }
   async function goHome() {
     peek = null;
-    tilt = 0;
+    tilt = turned = 0;
     moved = { x: 0, z: 0 };
     if (!tracker?.on) return say('Back at the start.');
     busy = true;
     showBar();
     tracker.forget();
-    say(`Stand on your start spot, ${sec(cfg.distance)} feet from the screen, and face it.`);
+    say(`Stand on your start spot, ${START_FEET} feet from the screen, and face it.`);
     for (let i = 8; i && open; i--) { q('.st-count').textContent = i; await wait(1000); }
     if (!open) return;
     q('.st-count').textContent = '';
-    const ok = await tracker.setHome(cfg.distance);
+    const ok = await setSpot();
     if (!open) return;
     busy = false;
     moved = { x: 0, z: 0 };
@@ -395,12 +468,12 @@ async function openStage(stage) {
     const counts = roundCount(stage, plan, cfg.mag), missing = uncovered(stage, plan), reloads = counts.filter(c => c.reload).length;
     const sees = plan[chosen] ? visibleFrom(stage, plan[chosen]) : [];
     return `
-      <h2 class="title">Plan ${stage.title}</h2>
+      <h2 class="title">Plan ${app.esc(stage.title)}${stage.string ? `, string ${stage.string}` : ''}</h2>
       <p class="hint">${plan.length ? 'Drag a position to move it. Tap its targets in the order you\'ll shoot them.' : 'Click inside the red box to place your first position. Each one picks up the targets you can see from there.'}</p>
       <ol class="st-list">${plan.map((p, i) => `
         <li class="${i === chosen ? 'on' : ''}">
           <button type="button" class="st-pick" data-choose="${i}" aria-pressed="${i === chosen}"><b>Position ${i + 1}</b> ${p.targets.join(', ') || 'no targets'}</button>
-          <p class="hint">${plural(counts[i].need, 'round')}${counts[i].reload ? ', <strong class="st-reload">reload on the way in</strong>' : ''}${counts[i].short ? ', <strong class="st-warn">more than one mag</strong>' : ''}</p>
+          <p class="hint">${plural(counts[i].need, 'round')}${counts[i].reload ? ', <strong class="st-reload">reload on the way in</strong>' : ''}${stage.passes > 1 && counts[i].need ? ', <strong class="st-reload">mandatory reload halfway</strong>' : ''}${counts[i].short ? ', <strong class="st-warn">more than one mag</strong>' : ''}</p>
           ${i === chosen ? `<div class="st-chips">${stage.targets.filter(t => sees.includes(t.id) || p.targets.includes(t.id)).map(t => {
             const n = p.targets.indexOf(t.id);
             return `<button type="button" data-toggle="${t.id}" aria-pressed="${n >= 0}">${t.id}${n >= 0 ? `<sup>${n + 1}</sup>` : ''}</button>`;
@@ -477,7 +550,7 @@ async function openStage(stage) {
     if (app.talk()) voice.prime(); // inside the tap, before any await
     mode = 'run';
     walkEnds = 0;
-    tilt = 0;
+    tilt = turned = 0;
     peek = null;
     moved = { x: 0, z: 0 };
     showSheet(null);
@@ -490,12 +563,21 @@ async function openStage(stage) {
       await unlock();
       if (tracker?.ready) {
         say('Go to your start spot. The run starts once you\'re there.');
-        for (let still = 0; still < 10;) {
+        // Standing still a little way off means the camera or the spot has moved since it was
+        // set, so the spot is set again where you stand.
+        let from = null, since = now(), there = null;
+        const began = now();
+        while (there == null || now() - there < 1) {
           await wait(100, ctrl.signal);
-          still = !tracker.ready || (!tracker.lost && Math.hypot(feet.x - stage.start.x, feet.z - stage.start.z) <= HOME_FEET) ? still + 1 : 0;
+          const off = { ...tracker.at }, away = Math.hypot(off.side, off.forward);
+          there = !tracker.ready || (!tracker.lost && away <= HOME_FEET) ? there ?? now() : null;
+          const still = there == null && !tracker.lost && away < NEAR_HOME && from && Math.hypot(off.side - from.side, off.forward - from.forward) < STILL;
+          if (!still) { from = off; since = now(); }
+          else if (now() - since > 2.5) { from = null; await setSpot(true); ctrl.signal.throwIfAborted(); }
+          if (there == null && now() - began > 15) say('Still looking for you on your start spot. If you\'re on it, press Stop, then "Set my start spot".');
         }
       }
-      say('Are you ready?');
+      say(stage.string ? `String ${stage.string}. Are you ready?` : 'Are you ready?');
       await runDrill({
         getPars: () => [par], delay: app.delayRange(), reps: 1, rest: 0, beep: app.beepOpts(), signal: ctrl.signal,
         onPhase: p => {
@@ -571,7 +653,7 @@ async function openStage(stage) {
       e.preventDefault();
       if (e.repeat) return;
       if (run) stopRun(); else if (!sheet.querySelector('[data-plan]')) startRun();
-    } else if (/^Arrow/.test(k) || 'wasdrf'.includes(k)) {
+    } else if (/^Arrow/.test(k) || 'wasdrfqe'.includes(k)) {
       if (!sheet.hidden) return;
       e.preventDefault();
       keys.add(k);
@@ -586,7 +668,7 @@ async function openStage(stage) {
     const { createScene } = await import('./scene.js');
     if (!open) return;
     scene = createScene(q('canvas'));
-    scene.load(stage);
+    scene.load(stage, cfg.mesh);
     scene.showMarks(plan);
   } catch (e) {
     if (!open) return;
@@ -596,4 +678,5 @@ async function openStage(stage) {
   }
   say('Look around with the arrow keys, or turn on the camera to walk it.');
   raf = requestAnimationFrame(frame);
+  if (savedCamera().on) toggleCamera();
 }

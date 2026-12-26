@@ -1,7 +1,7 @@
 // Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Steady, locate, readBody } from '../js/stages/track.js';
+import { Steady, Turning, shoulderTurn, locate, readBody } from '../js/stages/track.js';
 
 // The same "random" numbers every time, spread like camera noise.
 function noise(seed = 7) {
@@ -54,15 +54,70 @@ test('coming and going at the edge of the picture never sticks', () => {
   assert.ok(Math.abs(out.at(-1).side - 1) < 0.1);
 });
 
-test('distance and side come from how big and where you look', () => {
-  const home = { u: 0, l: 0.2 };
-  assert.deepEqual(locate(home, { u: 0, l: 0.25 }, 10, 16 / 9).forward, 2);
-  assert.ok(locate(home, { u: -0.1, l: 0.2 }, 10, 16 / 9).side > 0);
+test('distance and side come from how near you are and where you look', () => {
+  const home = { u: 0, near: 0.2 };
+  assert.deepEqual(locate(home, { u: 0, near: 0.25 }, 10, 16 / 9).forward, 2);
+  assert.ok(locate(home, { u: -0.1, near: 0.2 }, 10, 16 / 9).side > 0);
 });
-test('a body partly out of the picture is not used', () => {
-  const p = [];
-  for (const [i, x, y] of [[11, 0.55, 0.3], [12, 0.45, 0.3], [23, 0.53, 0.6], [24, 0.47, 0.6]]) p[i] = { x, y, visibility: 0.99 };
-  assert.ok(Math.abs(readBody(p, 1).l - 0.3) < 1e-9);
-  p[23] = { x: 0.53, y: 1.04, visibility: 0.9 };
-  assert.equal(readBody(p, 1), null);
+// Head, shoulders and hips, in meters: x to the picture's right, y down, z away from the camera.
+const BODY = { 0: [0, -0.65, -0.15], 7: [0.07, -0.67, -0.02], 8: [-0.07, -0.67, -0.02], 11: [0.17, -0.45, 0], 12: [-0.17, -0.45, 0], 23: [0.1, 0, 0], 24: [-0.1, 0, 0] };
+// The picture a camera takes of it from `away` meters, leaning in and turned by some radians.
+function seen(away, { lean = 0, turn = 0, side = 0 } = {}) {
+  const world = [], p = [], focal = 16 / 9 / 2 / Math.tan(34 * Math.PI / 180);
+  for (const [i, [x0, y0, z0]] of Object.entries(BODY)) {
+    const y = y0 * Math.cos(lean), z1 = z0 + y0 * Math.sin(lean), x = x0 * Math.cos(turn) + z1 * Math.sin(turn), z = z1 * Math.cos(turn) - x0 * Math.sin(turn);
+    world[i] = { x, y, z };
+    p[i] = { x: 0.5 + (x + side) / (away + z) * focal / (16 / 9), y: 0.5 + (y + 0.3) / (away + z) * focal, visibility: 0.99 };
+  }
+  return [p, 16 / 9, world];
+}
+test('leaning in, turning or standing to the side does not read as a step', () => {
+  for (const how of [{}, { lean: 0.4 }, { turn: 0.6 }, { side: 0.6 }, { lean: 0.3, turn: -0.5, side: -0.5 }]) {
+    for (const away of [3, 2]) assert.ok(Math.abs(1 / readBody(...seen(away, how)).near - away) < 0.001, JSON.stringify(how));
+  }
+});
+test('a body partly out of the picture is not used, but a head out of it is fine', () => {
+  const [p, aspect, world] = seen(3);
+  assert.ok(readBody(p, aspect, world));
+  assert.ok(Math.abs(1 / readBody(p.map((q, i) => (i < 9 ? { ...q, y: -0.05 } : q)), aspect, world).near - 3) < 0.001);
+  p[23] = { ...p[23], y: 1.04 };
+  assert.equal(readBody(p, aspect, world), null);
+});
+
+// Plays shoulder readings into Turning, 25 a second.
+function turnBy(where, seconds, shake = 0.05) {
+  const s = new Turning(), n = noise(3), out = [];
+  for (let i = 0; i < seconds * 50; i++) {
+    const t = i / 50;
+    if (i % 2 === 0) s.read(where(t) + n(shake), t);
+    out.push({ t, at: s.step(0.02) });
+  }
+  return out;
+}
+test('turning to your right reads as positive', () => {
+  const world = [];
+  world[11] = { x: 0.17, z: -0.1 }; // the left shoulder swings toward the camera
+  world[12] = { x: -0.17, z: 0.1 };
+  assert.ok(Math.abs(shoulderTurn(world) - 0.53) < 0.01);
+});
+test('standing square, the view does not turn at all', () => {
+  assert.ok(turnBy(() => 0, 20).every(o => o.at === 0));
+});
+test('turning your shoulders turns the view quickly, and back again', () => {
+  const out = turnBy(t => (t > 2 && t < 5 ? 0.5 : 0), 8);
+  assert.ok(out.find(o => o.at > 0.3).t < 2.4);
+  assert.ok(Math.max(...out.map(o => o.at)) < 0.8);
+  assert.ok(Math.abs(out.at(-1).at) < 0.02);
+});
+test('a step to the side is not a turn, whether you face straight ahead or the screen', () => {
+  const s = new Turning(), n = noise(3), out = [];
+  // Two feet right at 10 feet: the camera sees you from 11 degrees, and reads up to 18.
+  for (let i = 0; i < 150; i++) { s.read((i < 75 ? 0.31 : 0) + n(0.04), i / 25, 0.197); out.push(s.step(0.04)); }
+  assert.ok(Math.max(...out.map(Math.abs)) < 0.06);
+  for (let i = 150; i < 200; i++) { s.read(0.31 + 0.5 + n(0.04), i / 25, 0.197); s.step(0.04); }
+  assert.ok(s.at > 0.4, 'turning there still works');
+});
+test('starting with your back to the screen leaves the view alone', () => {
+  const out = turnBy(t => (t < 3 ? 3.0 : Math.max(0, 3 - (t - 3) * 6)), 6);
+  assert.ok(Math.max(...out.map(o => Math.abs(o.at))) < 0.1);
 });

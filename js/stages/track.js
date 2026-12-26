@@ -1,8 +1,9 @@
 // Follows you with the camera. Nothing is recorded or sent anywhere: each picture is
 // looked at on this computer and thrown away.
 //
-// Distance comes from how long your torso looks (shoulders to hips), compared with how long
-// it looked on your start spot. Unlike shoulder width, that holds when you turn sideways.
+// Distance comes from matching the tracker's 3D guess at your head, shoulders and hips to where
+// they are in the picture. The length of your torso alone won't do: raising a gun hides part of
+// it, which read as a step of a foot or two.
 
 const DIR = new URL('../../vendor/tracking/', import.meta.url).href;
 const VIEW = 68 * Math.PI / 180; // a typical laptop camera's width of view
@@ -24,18 +25,42 @@ async function loadDetector() {
 
 // Your shoulders and hips from one picture, or null when they aren't all really in it. The
 // tracker guesses at parts past the edge, and those guesses made the view jump.
-export function readBody(p, aspect) {
+export function readBody(p, aspect, world) {
   const edge = 0.01;
   if (!p || ![11, 12, 23, 24].every(i => p[i].visibility > 0.6 && p[i].x > edge && p[i].x < 1 - edge && p[i].y > edge && p[i].y < 1 - edge)) return null;
   const mid = (i, j) => ({ x: (p[i].x + p[j].x) / 2 * aspect, y: (p[i].y + p[j].y) / 2 });
   const s = mid(11, 12), h = mid(23, 24), l = Math.hypot(s.x - h.x, s.y - h.y);
-  return l > 0.03 ? { u: s.x - aspect / 2, l } : null;
+  const away = l > 0.03 ? howFar(p, world, aspect) : 0;
+  return away > 0 ? { u: s.x - aspect / 2, near: 1 / away } : null;
 }
 
+// How far away you are, as a multiple of the 3D guess's own size: the spot along the camera's
+// line where those points land closest to the ones in the picture (least squares).
+const HEAD = [0, 7, 8], TORSO = [11, 12, 23, 24];
+export function howFar(p, world, aspect) {
+  const focal = aspect / 2 / Math.tan(VIEW / 2), inside = i => p[i].x > 0 && p[i].x < 1 && p[i].y > 0 && p[i].y < 1;
+  const points = (HEAD.every(inside) ? [...HEAD, ...TORSO] : TORSO).map(i => ({
+    u: (p[i].x - 0.5) * aspect / focal, v: (p[i].y - 0.5) / focal, ...{ x: world[i].x, y: world[i].y, z: world[i].z },
+  }));
+  // Each point gives across + x = u * (away + z), and the same down with y and v.
+  const mean = f => points.reduce((n, q) => n + f(q), 0) / points.length;
+  const u = mean(q => q.u), v = mean(q => q.v), a = mean(q => q.u * q.z - q.x), b = mean(q => q.v * q.z - q.y);
+  let top = 0, bottom = 0;
+  for (const q of points) {
+    top -= (q.u - u) * (q.u * q.z - q.x - a) + (q.v - v) * (q.v * q.z - q.y - b);
+    bottom += (q.u - u) ** 2 + (q.v - v) ** 2;
+  }
+  return top / bottom;
+}
+
+// How far your shoulders are turned to your right of facing the camera, in radians. world is
+// the tracker's 3D guess at your body: x to the picture's right, z away from the camera.
+export const shoulderTurn = world => Math.atan2(world[12].z - world[11].z, world[11].x - world[12].x);
+
 // Where you are, in real feet from your start spot, from two body readings.
-// u: how far right of the picture's middle; l: torso length. Both are shares of picture height.
+// u: how far right of the picture's middle, as a share of its height. near: 1 over how far away.
 export function locate(home, now, distance, aspect) {
-  const away = distance * home.l / now.l;
+  const away = distance * home.near / now.near;
   const focal = aspect / 2 / Math.tan(VIEW / 2);
   // The camera faces you, so your right is the picture's left.
   return { side: -(now.u * away - home.u * distance) / focal, forward: distance - away };
@@ -48,9 +73,13 @@ const SETTLE = 6;         // readings that must agree before a sudden change is 
 const AGREE = 0.6;        // how close together those must be
 const TOO_FAST = 15;      // feet a second: nobody moves like this, so it's a bad reading
 const SLACK = { side: 0.05, forward: 0.12 }; // sway smaller than this doesn't move the view
-const GLIDE = 0.07;       // evens out the steps between camera pictures
+const GLIDE = 0.05;       // evens out the steps between camera pictures
 const GLIDE_SPEED = 8;    // the most the view moves in a second, so coming back is never a jump
 const AXES = ['side', 'forward'];
+// How hard each is smoothed. Side to side is read cleanly, so it can follow you closely.
+// Distance is shakier. still: how quickly it follows while you stand (Hz). quick: how much
+// faster once you're moving. notice: the speed, in feet a second, that counts as moving.
+const FOLLOW = { side: { still: 0.8, quick: 5, notice: 0.35, watch: 4 }, forward: { still: 0.6, quick: 2.6, notice: 0.8, watch: 2.5 } };
 
 const share = (hz, dt) => 1 - Math.exp(-2 * Math.PI * hz * dt);
 const apart = (a, b) => Math.hypot(a.side - b.side, a.forward - b.forward);
@@ -97,9 +126,9 @@ export class Steady {
     }
     for (const k of AXES) {
       // Heavy smoothing while you stand still, light once you're really moving.
-      const v = middle(k), was = this.soft[k];
-      this.speed[k] += ((v - was) * 3 - this.speed[k]) * share(1.5, dt);
-      this.soft[k] += (v - was) * share(0.6 + 1.6 * Math.max(0, Math.abs(this.speed[k]) - 0.35), dt);
+      const v = middle(k), was = this.soft[k], f = FOLLOW[k];
+      this.speed[k] += ((v - was) * 5 - this.speed[k]) * share(f.watch, dt);
+      this.soft[k] += (v - was) * share(f.still + f.quick * Math.max(0, Math.abs(this.speed[k]) - f.notice), dt);
       const off = this.soft[k] - this.goal[k];
       if (Math.abs(off) > SLACK[k]) this.goal[k] = this.soft[k] - Math.sign(off) * SLACK[k];
     }
@@ -116,6 +145,56 @@ export class Steady {
   }
 }
 
+// Turning your upper body turns the view the same way. Small turns do nothing, so aiming around
+// the screen holds it still, and past that the view turns farther than you do, so you can keep
+// your eyes on the screen. All in radians.
+const DEAD = 10 * Math.PI / 180, GAIN = 1.5, MOST = 40 * Math.PI / 180;
+const FACING = 75 * Math.PI / 180; // turned farther than this, you aren't looking at the screen
+const BACK = 0.4;                  // seconds facing it again before the view follows you
+// Off to one side, you look turned to the camera even when you face straight ahead: by the angle
+// it sees you at, and the reading runs a bit high. Facing straight ahead, facing the screen and
+// anything in between all count as not turning.
+const SEEN = 1.6;
+const TURN_SLACK = 2.5 * Math.PI / 180;
+
+export class Turning {
+  constructor() { this.reset(); }
+  reset(neutral = 0) {
+    this.neutral = neutral; // how your shoulders sat on your start spot
+    this.at = this.goal = 0;
+    this.recent = [];
+    this.soft = null;
+    this.speed = 0;
+    this.last = -Infinity;
+    this.away = -Infinity;
+  }
+  // from: the angle the camera sees you at, positive when you're to the right.
+  read(turn, time, from = 0) {
+    const dt = Math.min(0.2, Math.max(0.005, time - this.last));
+    if (time - this.last > GAP) { this.recent = []; this.soft = null; }
+    this.last = time;
+    if (Math.abs(turn) > FACING) this.away = time;
+    if (time - this.away < BACK) { this.goal = 0; this.recent = []; this.soft = null; return; }
+    const read = turn - this.neutral, side = from * SEEN;
+    const own = read - Math.max(Math.min(0, side), Math.min(Math.max(0, side), read));
+    this.recent = [...this.recent, own].slice(-3);
+    if (this.recent.length < 3) return;
+    const middle = [...this.recent].sort((a, b) => a - b)[1];
+    this.soft ??= 0;
+    // As with your position: heavy smoothing for small wobbles, light once you really turn.
+    this.speed += ((middle - this.soft) * 5 - this.speed) * share(3, dt);
+    this.soft += (middle - this.soft) * share(0.8 + 5 * Math.max(0, Math.abs(this.speed) - 0.5), dt);
+    const past = Math.max(0, Math.abs(this.soft) - DEAD), want = Math.sign(this.soft) * Math.min(MOST, past * GAIN);
+    const off = want - this.goal;
+    if (!past) this.goal = 0;
+    else if (Math.abs(off) > TURN_SLACK) this.goal = want - Math.sign(off) * TURN_SLACK;
+  }
+  step(dt) {
+    this.at += (this.goal - this.at) * (1 - Math.exp(-dt / 0.07));
+    return this.at;
+  }
+}
+
 export class Tracker {
   constructor(video) {
     this.video = video;
@@ -124,12 +203,14 @@ export class Tracker {
     this.reading = null;
     this.seenAt = 0;
     this.steady = new Steady();
+    this.turning = new Turning();
     this.log = [];
   }
 
   get on() { return !!this.stream; }
   get at() { return this.steady.at; }
-  step(dt) { if (this.home) this.steady.step(dt); }
+  get turn() { return this.turning.at; }
+  step(dt) { if (this.home) { this.steady.step(dt); this.turning.step(dt); } }
   get ready() { return !!this.home; }
   get lost() { return this.on && performance.now() - this.seenAt > LOST_MS; }
 
@@ -142,6 +223,7 @@ export class Tracker {
       const d = await loadDetector();
       if (this.closed) throw new DOMException('Closed', 'AbortError');
       this.stream = stream;
+      this.seenAt = performance.now(); // a moment to find you before saying it can't
       stream.getVideoTracks()[0].addEventListener('ended', () => { if (this.stream === stream) { this.stop(); this.onEnded?.(); } });
       this.look(d, stream);
     } catch (e) {
@@ -157,6 +239,7 @@ export class Tracker {
     this.video.srcObject = null;
     this.home = this.reading = null;
     this.steady.reset();
+    this.turning.reset();
   }
 
   look(d, stream) {
@@ -168,17 +251,18 @@ export class Tracker {
       if (v.currentTime !== frame && v.videoWidth) {
         frame = v.currentTime;
         const now = performance.now(), aspect = v.videoWidth / v.videoHeight;
-        const points = d.detectForVideo(v, now).landmarks[0];
-        const body = readBody(points, aspect);
+        const found = d.detectForVideo(v, now), points = found.landmarks[0];
+        const body = readBody(points, aspect, found.worldLandmarks[0]);
         const took = performance.now() - now;
         let raw = null;
         if (body) {
+          body.turn = shoulderTurn(found.worldLandmarks[0]);
           this.reading = body;
           this.seenAt = now;
           raw = this.home ? locate(this.home, body, this.distance, aspect) : null;
-          if (raw) this.steady.read(raw, now / 1000);
+          if (raw) { this.steady.read(raw, now / 1000); this.turning.read(body.turn, now / 1000, Math.atan2(raw.side, this.distance - raw.forward)); }
         }
-        this.record(now, took, points, raw);
+        this.record(now, took, points, raw, body?.turn);
       }
       next();
     };
@@ -187,11 +271,11 @@ export class Tracker {
 
   // Numbers for working out tracking problems: never a picture. Kept only until you close
   // the stage, unless you save it.
-  record(now, took, p, raw) {
+  record(now, took, p, raw, turn = 0) {
     const r = n => Math.round(n * 1000) / 1000;
     const { at, goal } = this.steady;
     this.log.push([Math.round(now), Math.round(took), p ? [11, 12, 23, 24].flatMap(i => [r(p[i].x), r(p[i].y), r(p[i].visibility)]) : 0,
-      raw ? [r(raw.side), r(raw.forward)] : 0, [r(goal.side), r(goal.forward)], [r(at.side), r(at.forward)]]);
+      raw ? [r(raw.side), r(raw.forward)] : 0, [r(goal.side), r(goal.forward)], [r(at.side), r(at.forward)], r(turn), r(this.turning.at)]);
     if (this.log.length > LOG_ROWS) this.log.shift();
   }
   note(what) { this.log.push([Math.round(performance.now()), what]); }
@@ -199,16 +283,29 @@ export class Tracker {
     const v = this.video;
     return JSON.stringify({
       about: 'Dry Fire tracking log. Body point positions only, no pictures.',
-      columns: ['ms', 'ms to find you', 'shoulders and hips: x, y, sureness', 'raw feet: side, forward', 'steadied', 'shown'],
+      columns: ['ms', 'ms to find you', 'shoulders and hips: x, y, sureness', 'raw feet: side, forward', 'steadied', 'shown', 'shoulders turned', 'view turned'],
       ...extra, distance: this.distance, home: this.home, picture: [v.videoWidth, v.videoHeight], browser: navigator.userAgent, rows: this.log,
     });
   }
 
-  forget() { this.home = null; this.steady.reset(); }
+  // Which camera this is and the shape of its picture. A start spot is only good for the same one.
+  get camera() {
+    const v = this.video;
+    return `${this.stream?.getVideoTracks()[0]?.label ?? ''} ${v.videoWidth}x${v.videoHeight}`;
+  }
+  // Go back to a start spot set earlier: {u, near, turn} from setHome.
+  useHome(home, distance) {
+    this.home = home;
+    this.distance = distance;
+    this.steady.reset();
+    this.turning.reset(home.turn);
+  }
+
+  forget() { this.home = null; this.steady.reset(); this.turning.reset(); }
 
   // Call while standing still on the start spot, `distance` feet from the screen.
-  // Resolves to whether it could see you.
-  async setHome(distance) {
+  // Resolves to whether it could see you. With `still`, it also has to see you standing still.
+  async setHome(distance, still = false) {
     const got = [];
     for (let i = 0; i < 15; i++) {
       await new Promise(r => setTimeout(r, 70));
@@ -216,10 +313,12 @@ export class Tracker {
     }
     if (!this.on || got.length < 5) return false;
     const middle = key => got.map(g => g[key]).sort((a, b) => a - b)[got.length >> 1];
-    this.home = { u: middle('u'), l: middle('l') };
+    const spread = key => Math.max(...got.map(g => g[key])) - Math.min(...got.map(g => g[key]));
+    if (still && (spread('u') > 0.03 || spread('near') > 0.12 * middle('near'))) return false;
+    // Some people stand a little sideways. More than that is a bad reading.
+    const turn = middle('turn');
+    this.useHome({ u: middle('u'), near: middle('near'), turn: Math.abs(turn) < 0.45 ? turn : 0 }, distance);
     this.note('start spot set');
-    this.distance = distance;
-    this.steady.reset();
     return true;
   }
 }
