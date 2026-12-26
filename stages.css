@@ -26,6 +26,15 @@ label.check input { width: 22px; height: 22px; flex: none; accent-color: var(--a
 .map-key span { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--ink); background: #000; }
 .map-key .k-noshoot { background: #fff; margin-left: 12px; }
 .m-barrel { fill: #5b94cc; }
+.m-dims { pointer-events: none; }
+.m-dims path { fill: none; stroke: #7CC4FF; stroke-width: .14; }
+.stage-map .m-dims text { fill: #7CC4FF; }
+.stage-map .m-dims .m-side { text-anchor: end; }
+.stage-map .m-dims .m-after { text-anchor: start; }
+.stage-map.room-map { width: 100%; max-height: 300px; touch-action: auto; }
+.room-map text { font-size: .62px; }
+.room-map .m-area { stroke-width: .08; }
+.room-map .m-dims path { stroke-width: .06; }
 .m-start { fill: var(--ink); pointer-events: none; }
 .m-target circle { fill: var(--slate); stroke: var(--red-text); stroke-width: .16; }
 .m-target.on circle:first-child { fill: var(--paster); stroke: var(--paster); }
@@ -57,7 +66,6 @@ label.check input { width: 22px; height: 22px; flex: none; accent-color: var(--a
 .st-btn.main { background: var(--amber); color: var(--tape); border-color: var(--amber); }
 .st-btn.stop { width: auto; background: var(--red); color: #fff; border-color: var(--red); }
 .st-btn:disabled { opacity: .5; cursor: default; }
-.st-note { align-self: center; padding: 8px 12px; border-radius: 6px; background: rgba(30, 31, 34, .88); }
 .st-sheet { position: absolute; inset: 0; padding: 20px; background: var(--slate); display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 24px; }
 .st-sheet .stage-map { width: 100%; height: calc(100dvh - 40px); }
 .st-side { overflow: auto; height: calc(100dvh - 40px); padding: 0 8px 8px 4px; }

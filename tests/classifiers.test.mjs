@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { STAGES } from '../js/stages/stages.js';
 import { CLASSIFIERS } from '../js/stages/classifiers.js';
-import { canShoot, visibleFrom, keepInside, heading, roundCount, uncovered, roomNeeded, reach, lookDown, targetY, stageRounds, roundsFor, isSteel, EYE } from '../js/stages/rules.js';
+import { canShoot, visibleFrom, keepInside, heading, roundCount, uncovered, reach, lookDown, targetY, stageRounds, roundsFor, isSteel, EYE } from '../js/stages/rules.js';
+import { SCREEN, GAIN, START_FEET, floorNeeded } from '../js/stages/room.js';
 import { legal } from '../js/stages/targets.js';
 import { briefFor } from '../js/stages/brief.js';
 
@@ -12,8 +13,8 @@ const spots = s => {
   for (let x = s.area.x0; x <= s.area.x1; x += 0.25) for (let z = s.area.z0; z <= s.area.z1; z += 0.25) out.push({ x, z });
   return out;
 };
-// 65 inches, starting 10 feet back, and getting closer to it as you move up at 4 stage feet a foot.
-const tvFrom = (s, p) => reach({ width: 4.72, distance: 10 - (p.z - s.start.z) / 4, side: (p.x - s.start.x) / 4 }, 16 / 9);
+// The picture every screen shows, see room.js.
+const tvFrom = (s, p) => reach({ ...SCREEN, side: (p.x - s.start.x) / GAIN }, 16 / 9);
 // Is the middle of the target on that TV, side to side and top to bottom?
 function onScreen(s, p, t) {
   const view = tvFrom(s, p), side = Math.atan2(t.x - p.x, t.z - p.z) - heading(s, p, view);
@@ -57,8 +58,8 @@ for (const s of CLASSIFIERS) {
     assert.ok(s.par >= 1.5 && s.brief.start && s.brief.procedure);
     for (const id of Object.values(s.brief).join(' ').match(/\b(PP|[TSWP])\d\b/g) || []) assert.ok(s.targets.some(t => t.id === id), id);
     assert.deepEqual(keepInside(s, s.start), s.start);
-    const r = roomNeeded(s, 4);
-    assert.ok(r.wide <= 6.5 && r.deep <= 5);
+    const r = floorNeeded(s);
+    assert.ok(r.wide <= 6.5 && r.deep <= 5 && r.nearest >= 5);
   });
 }
 test('the one-position classifiers show every target from the box, and the others make you move', () => {

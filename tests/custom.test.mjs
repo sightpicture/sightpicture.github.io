@@ -6,7 +6,6 @@ import { blankStage, cleanStage, cleanStages, copyStage, estimatePar, finish, fi
 import { canShoot, visibleFrom, keepInside } from '../js/stages/rules.js';
 import { briefFor } from '../js/stages/brief.js';
 
-const room = { gain: 4, distance: 10 };
 const paper = (id, x, z, more) => ({ id, type: 'paper', x, z, ...more });
 const built = more => cleanStage({ ...blankStage(), title: 'Test', ...more });
 
@@ -17,7 +16,7 @@ test('a copy of every built-in stage keeps its layout and has no warnings', () =
     assert.equal(c.title, `${s.title} (mine)`);
     for (const k of ['area', 'start', 'targets', 'brief']) assert.deepEqual(c[k], s[k], `${s.id} ${k}`);
     assert.deepEqual([c.walls, c.barrels, c.boxes, c.noshoots], [s.walls || [], s.barrels || [], s.boxes || [], s.noshoots || []]);
-    assert.deepEqual(finish(c, room).warnings, [], s.id);
+    assert.deepEqual(finish(c).warnings, [], s.id);
   }
 });
 test('reading a saved stage twice changes nothing', () => {
@@ -59,7 +58,7 @@ test('new ids fill the first gap', () => {
 });
 
 test('each problem in a layout gets its own warning', () => {
-  const warn = more => finish(built(more), room).warnings.join('\n');
+  const warn = more => finish(built(more)).warnings.join('\n');
   assert.equal(warn({ targets: [paper('T1', 0, 24)] }), '');
   assert.match(warn({ targets: [paper('T1', 0, 24, { noshoots: [{ x: 0, y: 0 }] })] }), /^T1 has too little A-zone/);
   assert.match(warn({ targets: [paper('T1', 0, 24), paper('T2', 3, 24)], walls: [{ x: 0, z: 20, w: 40 }] }), /^T1 and T2 can't be shot from anywhere/);
@@ -69,19 +68,19 @@ test('each problem in a layout gets its own warning', () => {
   assert.match(warn({ targets: [paper('T1', 0, 24)], barrels: [[0, 5]] }), /inside the shooting area/);
   assert.match(warn({ targets: [paper('T1', 0, 24)], walls: [{ x: 9, z: 5, w: 6 }] }), /inside the shooting area/);
   assert.equal(warn({ targets: [paper('T1', 0, 24)], walls: [{ x: 9, z: 5, w: 6, turn: 90 }] }), '');
-  assert.match(warn({ targets: [paper('T1', 0, 50)], area: { x0: -5, x1: 5, z0: 0, z1: 38 } }), /too deep for your room/);
+  assert.match(warn({ targets: [paper('T1', 0, 50)], area: { x0: -5, x1: 5, z0: 0, z1: 38 } }), /too deep, so/);
 });
 test('with boxes, you can only shoot from inside them', () => {
   const s = built({ boxes: [{ id: 'A', x0: -6, x1: -3, z0: 0, z1: 3 }, { id: 'B', x0: 3, x1: 6, z0: 0, z1: 3 }], targets: [paper('T1', 0, 24, { only: 'B' })] });
   assert.ok(spots(s).every(p => p.x <= -3 || p.x >= 3));
   assert.equal(canShoot(s, { x: -4, z: 1 }, s.targets[0]), false);
-  assert.deepEqual(finish(s, room).warnings, []);
+  assert.deepEqual(finish(s).warnings, []);
 });
 test('a big stage is checked quickly', () => {
   const targets = Array.from({ length: 30 }, (_, i) => paper(`T${i + 1}`, i % 10 * 4 - 18, 24 + i));
   const walls = Array.from({ length: 12 }, (_, i) => ({ x: i * 3 - 16, z: 20, w: 2, port: { x: i * 3 - 16, y: 5, w: 1, h: 1 } }));
   const t = performance.now();
-  finish(built({ targets, walls, area: { x0: -20, x1: 20, z0: 0, z1: 18 } }), room);
+  finish(built({ targets, walls, area: { x0: -20, x1: 20, z0: 0, z1: 18 } }));
   assert.ok(performance.now() - t < 2000, `${performance.now() - t} ms`);
 });
 test('a saved plan lets go of targets the new layout hides', () => {

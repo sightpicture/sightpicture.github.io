@@ -7,8 +7,9 @@ import { briefFor } from './brief.js';
 import { cleanStages, isMine, refitPlan } from './custom.js';
 import { renderBuilder } from './builder.js';
 import {
-  wallEnds, visibleFrom, keepInside, reach, heading, spanOf, lookDown, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roundsFor, roomNeeded, wallBoxes, BARREL_R,
+  wallEnds, visibleFrom, keepInside, reach, heading, spanOf, lookDown, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roundsFor, wallBoxes, BARREL_R,
 } from './rules.js';
+import { START_FEET, GAIN, SCREEN, floorText, roomMap, dimensions, dimsRoom } from './room.js';
 import { unlock, runDrill, now, voice } from '../timer.js';
 
 const MAX_RUNS = 50;        // kept for each stage
@@ -19,14 +20,11 @@ const LOOK_MS = 250;        // how quickly the view turns and tilts
 const LOOK_SPEED = 0.35;    // radians a second with R and F, and twice that with Q and E
 const NEAR_HOME = 2.5;      // real feet from it that mean the camera or the spot has moved a bit
 const STILL = 0.25;         // real feet you can sway and still be standing still
-const TURN_SPEED = 1.5;     // radians a second, the fastest the view turns by itself
+const TURN_SPEED = 0.6;      // radians a second, the fastest the view turns by itself
 const LOOK_PAST = 0.17;     // radians past the last target you can turn
 const HOME_FEET = 0.6;      // real feet from your start spot that count as on it
 
 const SETUP = {
-  size: { label: 'Screen size, corner to corner (inches)', note: 'A TV or any monitor.', min: 10, max: 150, step: 1, start: 65 },
-  distance: { label: 'How far back you start (feet)', note: 'From the screen to your eyes.', min: 2, max: 30, step: 0.5, start: 10 },
-  gain: { label: 'Stage feet for each foot you move', note: '1 is real life. At 4, a 3-foot step covers 12 feet of the stage.', min: 1, max: 10, step: 0.5, start: 4 },
   mag: { label: 'Rounds per mag', note: 'Used to work out your reloads.', min: 5, max: 40, step: 1, start: 10 },
 };
 
@@ -48,22 +46,18 @@ const sec = n => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 const object = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 function setup() {
   const saved = object(app.store.get('stage-setup', {}));
-  const out = { limit: !!saved.limit, marks: saved.marks !== false, mesh: !!saved.mesh, turn: saved.turn !== false, wide: saved.wide !== false };
+  const out = { limit: !!saved.limit, marks: saved.marks !== false, mesh: !!saved.mesh };
   for (const [k, f] of Object.entries(SETUP)) out[k] = Number.isFinite(saved[k]) && saved[k] >= f.min && saved[k] <= f.max ? saved[k] : f.start;
   return out;
 }
-// How much wider than true size the wide view is drawn. It shows as much as a 65-inch TV does
-// from 10 feet, so it does nothing on a screen that already shows that much.
-const TV = { width: 4.72, distance: 10 }; // feet
-const wideBy = (width, distance) => Math.max(1, TV.width / TV.distance * distance / width);
 const saveSetup = change => app.store.set('stage-setup', { ...setup(), ...change });
 // The camera and your start spot carry over from stage to stage:
-// {on, camera, distance, home: {u, l, turn}}, see track.js.
+// {on, camera, home: {u, near, turn}}, see track.js.
 const savedCamera = () => object(app.store.get('stage-camera', {}));
 const saveCamera = change => app.store.set('stage-camera', { ...savedCamera(), ...change });
-function savedHome(camera, distance) {
-  const s = savedCamera(), { u, l, turn } = object(s.home);
-  return s.camera === camera && s.distance === distance && [u, l, turn].every(Number.isFinite) && l > 0 ? { u, l, turn } : null;
+function savedHome(camera) {
+  const s = savedCamera(), { u, near, turn } = object(s.home);
+  return s.camera === camera && [u, near, turn].every(Number.isFinite) && near > 0 ? { u, near, turn } : null;
 }
 // Your own stages can change after you plan them, so their plans are checked against the layout.
 const planFor = stage => (isMine(stage.id) ? refitPlan : cleanPlan)(stage, object(app.store.get('stage-plans', {}))[stage.id]);
@@ -103,7 +97,7 @@ export function renderStages() {
     ${groups().filter(g => g.stages.length || g.empty).map(g => `<div class="group-head"><h3 class="group-name">${g.title}</h3>${g.action || ''}</div>${g.note ? `<p class="hint">${g.note}</p>` : ''}${g.stages.length ? '' : `<p class="hint empty">${g.empty}</p>`}<ul class="rows">${g.stages.filter(s => !(s.string > 1)).map(s => {
       const best = stringsOf(s).reduce((n, x) => n + bestPar(x), 0), whole = s.whole ?? s;
       return `<li><a class="row" href="#/stage/${s.id}">
-        <span class="row-main"><span class="row-title">${app.esc(s.title)}</span><span class="row-sub">${plural(stageRounds(whole), 'round')}, ${plural(s.targets.length, 'target')}${s.strings ? `, ${s.strings} strings` : ''}</span></span>
+        <span class="row-main"><span class="row-title">${app.esc(s.title)}</span><span class="row-sub">${plural(stageRounds(whole), 'round')}, ${plural(s.targets.length, 'target')}${s.strings ? `, ${s.strings} strings` : ''}<br>Floor ${floorText(s)}</span></span>
         <span class="row-count">${best < Infinity ? `Best clean par<br><strong>${sec(best)}s</strong>` : 'Not shot clean yet'}</span></a></li>`;
     }).join('')}</ul>`).join('')}`);
 }
@@ -122,6 +116,7 @@ export function renderStage(id) {
     ${stage.strings ? `<nav class="strings" aria-label="Strings">${stringsOf(stage).map(s => `<a href="#/stage/${s.id}"${s === stage ? ' aria-current="page"' : ''}>String ${s.string}</a>`).join('')}</nav>
     <p class="hint">${app.esc(stage.about)} Each string has its own plan, par and runs.</p>` : ''}
     <svg class="stage-map small" role="img" aria-label="The stage from above"></svg>
+    <p class="hint">The blue sizes are real feet on your floor.</p>
     <p class="map-key"><span class="k-cover"></span> Hard cover <span class="k-noshoot"></span> No-shoot in front</p>
     <p class="hint">${plural(stageRounds(stage), 'round')}, ${plural(stage.targets.filter(roundsFor).length, 'target')}. ${plan.length ? `Your plan: ${plural(plan.length, 'position')}.` : 'No plan yet. You make one on the stage.'}</p>
     <p class="actions b-item-actions">${isMine(stage.id) ? `<a class="small-btn" href="#/stage-edit/${stage.id}">Edit stage</a>` : ''}
@@ -135,17 +130,14 @@ export function renderStage(id) {
       <div class="par-read"><div class="par-num" aria-live="polite">${sec(parFor(stage))}</div><div class="par-cap">Par, seconds. A starting point: change it to suit you.</div></div>
       <button type="button" class="adj" data-par="0.5" aria-label="Raise par by half a second">+0.5</button>
     </div>
-    <h3 class="group-name">Your screen and room</h3>
+    <h3 class="group-name">Your room</h3>
+    ${roomMap(stage)}
+    <p class="hint">Start ${START_FEET} feet from the screen, with ${floorText(stage)} of clear floor. ${GAIN} feet of the stage is 1 foot of your floor.</p>
+    <h3 class="group-name">Options</h3>
     <div class="form stage-setup">
       ${Object.entries(SETUP).map(([k, f]) => `<label>${f.label}<input type="number" inputmode="decimal" data-setup="${k}" min="${f.min}" max="${f.max}" step="${f.step}" value="${s[k]}"><small>${f.note}</small></label>`).join('')}
       <label class="check"><input type="checkbox" data-flag="limit" ${s.limit ? 'checked' : ''}> Limit the walkthrough to 5 minutes</label>
       <label class="check"><input type="checkbox" data-flag="marks" ${s.marks ? 'checked' : ''}> Show position numbers on the ground during a run</label>
-      <label class="check"><input type="checkbox" data-flag="turn" ${s.turn ? 'checked' : ''}> Turn the view when I turn my upper body</label>
-      <label class="check"><input type="checkbox" data-flag="wide" ${s.wide ? 'checked' : ''}> Wide view on a small screen</label>
-      <p class="hint" data-wide></p>
-      ${stage.walls?.length ? `<label class="check"><input type="checkbox" data-flag="mesh" ${s.mesh ? 'checked' : ''}> See-through orange mesh walls</label>
-      <p class="hint">Mesh lets you see what's behind a wall, like at most matches. It still counts as a wall, so you can't shoot through it.</p>` : ''}
-      <p class="hint" data-room></p>
     </div>
     <p class="safety"><strong>Dry fire only.</strong> Unloaded gun, checked twice. No live ammo in the room. Clear the floor where you'll be moving.</p>
     ${runs.length ? `<h3 class="group-name">Your runs</h3><ul class="rows">${runs.slice(0, 10).map(r => `<li class="row"><span class="row-main"><span class="row-title">${r.clean ? 'Clean' : 'Not clean'}</span><span class="row-sub">${new Date(r.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${r.of ? `, reached ${r.reached} of ${plural(r.of, 'position')}` : ''}</span></span><span class="row-count">Par ${sec(r.par)}s</span></li>`).join('')}</ul>` : ''}
@@ -153,22 +145,12 @@ export function renderStage(id) {
 
   const box = document.getElementById('view');
   drawMap(box.querySelector('.stage-map'), stage, { plan });
-  const room = () => {
-    const now = setup(), wider = wideBy(now.size / 12 * 16 / Math.hypot(16, 9), now.distance);
-    box.querySelector('[data-wide]').textContent = wider < 1.05 ? 'Your screen already shows enough of the stage at true size.'
-      : `At true size your screen shows only a thin slice of the stage. The wide view shows as much as a 65-inch TV, with targets at about ${Math.round(100 / wider)}% of their true size.`;
-    const r = roomNeeded(stage, now.gain), left = now.distance - r.deep;
-    box.querySelector('[data-room]').textContent = `You'll need clear floor about ${Math.ceil(r.wide)} by ${Math.ceil(r.deep)} feet, side to side by front to back.`
-      + (left < 2 ? ' That brings you too close to the screen. Start farther back or raise the stage feet.' : '');
-  };
-  room();
   box.querySelector('.stage-setup').onchange = e => {
     const f = e.target;
     if (f.dataset.flag) { saveSetup({ [f.dataset.flag]: f.checked }); return; }
     const rule = SETUP[f.dataset.setup], v = Number(f.value);
     if (f.value !== '' && v >= rule.min && v <= rule.max) saveSetup({ [f.dataset.setup]: v });
     else { f.value = setup()[f.dataset.setup]; app.notice(`Use a number from ${rule.min} to ${rule.max}.`, { timeout: 4000 }); }
-    room();
   };
   box.onclick = e => {
     const b = e.target.closest('[data-par]');
@@ -184,7 +166,7 @@ export function renderStageEdit(id, fromId) {
   const own = id === 'new' ? null : mine().find(s => s.id === id), from = id === 'new' && fromId ? stageById(fromId) : null;
   if ((id !== 'new' && !own) || (fromId && !from)) return app.notFound('That stage isn\'t in the list.', '#/stages', 'Stages');
   renderBuilder(app, {
-    key: from ? `new/${from.id}` : id, own, from, setup, open: openStage,
+    key: from ? `new/${from.id}` : id, own, from, open: openStage,
     back: own || from ? `#/stage/${(own || from).id}` : '#/stages',
     save: stage => app.store.set('my-stages', own ? mine().map(s => (s.id === stage.id ? stage : s)) : [stage, ...mine()]),
     remove: () => {
@@ -201,8 +183,8 @@ export function renderStageEdit(id, fromId) {
 function drawMap(svg, stage, { plan = [], chosen = -1, path = null }) {
   const a = stage.area, things = [...stage.targets, ...(stage.noshoots || []), ...(stage.barrels || []).map(([x, z]) => ({ x, z })), ...(stage.walls || []).flatMap(wallEnds)];
   const far = Math.max(a.z1, ...things.map(o => o.z)) + 3, near = Math.min(0, a.z0);
-  const wide = Math.max(-a.x0, a.x1, ...things.map(o => Math.abs(o.x) + 1.5)) + 2;
-  svg.setAttribute('viewBox', `${-wide} ${-far} ${wide * 2} ${far - near + 3.5}`);
+  const wide = Math.max(-a.x0 + 5, a.x1, ...things.map(o => Math.abs(o.x) + 1.5)) + 2;
+  svg.setAttribute('viewBox', `${-wide} ${-far} ${wide * 2} ${far - near + dimsRoom(far - near)}`);
   const at = (x, z) => `${x.toFixed(2)},${(-z).toFixed(2)}`;
   const line = (points, cls) => `<polyline class="${cls}" points="${points.map(p => at(p.x, p.z)).join(' ')}"/>`;
   const me = plan[chosen], sees = me ? visibleFrom(stage, me) : [];
@@ -216,6 +198,7 @@ function drawMap(svg, stage, { plan = [], chosen = -1, path = null }) {
       return parts.map(b => `<rect class="m-wall" x="${b.x0}" y="${-w.z - 0.3}" width="${b.x1 - b.x0}" height="0.6"${w.turn ? ` transform="rotate(${-w.turn} ${w.x} ${-w.z})"` : ''}/>`).join('');
     }).join('')}
     ${(stage.barrels || []).map(([x, z]) => `<circle class="m-barrel" cx="${x}" cy="${-z}" r="${BARREL_R}"/>`).join('')}
+    ${dimensions(stage, far - near)}
     ${path?.length > 1 ? line(path, 'm-path') : ''}
     ${plan.length ? line([stage.start, ...plan], 'm-plan') : ''}
     ${me ? stage.targets.filter(t => sees.includes(t.id)).map(t => line([me, t], me.targets.includes(t.id) ? 'm-sight on' : 'm-sight')).join('') : ''}
@@ -291,28 +274,11 @@ async function openStage(stage) {
     if (peek && (x || z || Math.hypot(you.side - peek.side, you.forward - peek.forward) > 0.5)) peek = null;
     if (peek) { feet = peek.at; return; }
     if (sheet.hidden) { moved.x += x * WALK_SPEED * dt; moved.z += z * WALK_SPEED * dt; }
-    const base = { x: stage.start.x + you.side * cfg.gain, z: stage.start.z + you.forward * cfg.gain };
+    const base = { x: stage.start.x + you.side * GAIN, z: stage.start.z + you.forward * GAIN };
     feet = keepInside(stage, { x: base.x + moved.x, z: base.z + moved.z });
     // Keys stop at the edge instead of building up distance past it.
     if (x || z) moved = { x: feet.x - base.x, z: feet.z - base.z };
   }
-  // The screen's real size, from its diagonal and how much of it the page fills.
-  function widthNow() {
-    const full = document.fullscreenElement ? Math.hypot(innerWidth, innerHeight) : Math.max(Math.hypot(screen.width, screen.height), Math.hypot(innerWidth, innerHeight));
-    return cfg.size / 12 * innerWidth / full;
-  }
-  function screenNow() {
-    const you = tracker?.ready ? tracker.at : { side: 0, forward: 0 };
-    // With the keys, the picture still opens up as you move forward, the way it does on camera.
-    const forward = tracker?.ready ? you.forward : (feet.z - stage.start.z) / cfg.gain;
-    // The wide view is drawn as if you stood in front of that TV, so moving feels the same too.
-    const at = cfg.wide && smallScreen() > 1 ? TV : { width: widthNow(), distance: cfg.distance };
-    return { width: at.width, distance: Math.max(1.5, at.distance - forward), side: you.side };
-  }
-
-  // How much the wide view widens this screen, or 1 if it doesn't need it.
-  const smallScreen = () => wideBy(widthNow(), cfg.distance);
-
   function frame(t) {
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.25, (t - last) / 1000); // a slow frame, but not a tab you left
@@ -333,14 +299,18 @@ async function openStage(stage) {
       else if (q('.st-msg').textContent.startsWith('The camera can\'t see')) say('');
     }
     if (!sheet.hidden) return;
-    const size = screenNow();
+    const size = { ...SCREEN, side: tracker?.ready ? tracker.at.side : 0 };
     tilt = Math.max(-0.4, Math.min(0.6, tilt + (keys.has('f') - keys.has('r')) * LOOK_SPEED * dt));
     const view = reach(size, innerWidth / innerHeight), ease = 1 - Math.exp(-dt * 1000 / LOOK_MS);
-    // Toward what you can shoot from here, then as far as you turn yourself, but never far past
+    // It holds until something you can shoot from here is off screen, and then turns just enough.
+    // Your own turning is added to that, but never far past
     // the last target on that side. Your own turning is smoothed already, so it shows at once.
-    const to = heading(stage, feet, view), span = spanOf(feet, stage.targets.filter(o => o.z > feet.z)) ?? { lo: to, hi: to };
-    ahead = ahead == null ? to : ahead + Math.max(-1, Math.min(1, (to - ahead) * ease / (TURN_SPEED * dt || 1))) * TURN_SPEED * dt;
-    const lo = Math.min(ahead, span.lo) - LOOK_PAST, hi = Math.max(ahead, span.hi) + LOOK_PAST, body = cfg.turn && tracker?.ready ? tracker.turn : 0;
+    const body = tracker?.ready ? tracker.turn : 0;
+    const to = heading(stage, feet, view, ahead ?? undefined), span = spanOf(feet, stage.targets.filter(o => o.z > feet.z)) ?? { lo: to, hi: to };
+    // It pans gently by itself, and faster when you turn that way too.
+    const most = (TURN_SPEED + (ahead != null && body * (to - ahead) > 0 ? 3 * Math.abs(body) : 0)) * dt;
+    ahead = ahead == null ? to : ahead + Math.max(-most, Math.min(most, (to - ahead) * ease));
+    const lo = Math.min(ahead, span.lo) - LOOK_PAST, hi = Math.max(ahead, span.hi) + LOOK_PAST;
     turned = Math.max(lo - ahead, Math.min(hi - ahead, turned + (keys.has('e') - keys.has('q')) * 2 * LOOK_SPEED * dt));
     const turn = Math.max(lo, Math.min(hi, ahead + body + turned));
     const want = Math.max(-0.15, Math.min(0.8, lookDown(stage, feet, view, turn) + tilt));
@@ -359,10 +329,8 @@ async function openStage(stage) {
         <button type="button" class="st-btn" data-act="camera">${tracker?.on ? 'Turn off camera' : 'Turn on camera'}</button>
         <button type="button" class="st-btn" data-act="home">${tracker?.on ? 'Set my start spot' : 'Back to the start'}</button>
         ${stage.walls?.length ? `<button type="button" class="st-btn" data-act="walls">${cfg.mesh ? 'Solid walls' : 'Mesh walls'}</button>` : ''}
-        ${smallScreen() > 1.05 ? `<button type="button" class="st-btn" data-act="wide">${cfg.wide ? 'True size' : 'Wide view'}</button>` : ''}
         ${tracker?.log.length ? '<button type="button" class="st-btn" data-act="log">Save tracking log</button>' : ''}
-        <button type="button" class="st-btn" data-act="close">Close</button>
-        ${cfg.wide && smallScreen() > 1.05 ? `<span class="st-note">Wide view: targets are ${Math.round(100 / smallScreen())}% of true size</span>` : ''}`;
+        <button type="button" class="st-btn" data-act="close">Close</button>`;
     for (const b of bar.querySelectorAll('button')) b.disabled = busy && b.dataset.act !== 'close';
   }
   function showSheet(html) {
@@ -381,7 +349,6 @@ async function openStage(stage) {
         <div class="st-actions"><button type="button" class="st-btn main" data-act="stage">Back to the stage</button><button type="button" class="st-btn" data-act="plan">Plan</button></div></div>`);
       drawMap(sheet.querySelector('.stage-map'), stage, { plan });
     },
-    wide: () => { cfg.wide = !cfg.wide; saveSetup({ wide: cfg.wide }); showBar(); },
     walls: () => { cfg.mesh = !cfg.mesh; saveSetup({ mesh: cfg.mesh }); scene.showWalls(cfg.mesh); showBar(); },
     stage: () => { showSheet(null); scene.showMarks(plan); say(plan.length ? 'Walk your plan, then start your run.' : ''); },
     here: () => {
@@ -393,7 +360,7 @@ async function openStage(stage) {
     camera: () => toggleCamera(),
     home: () => goHome(),
     log: () => {
-      const url = URL.createObjectURL(new Blob([tracker.logFile({ stage: stage.id, gain: cfg.gain, screen: cfg.size })], { type: 'application/json' }));
+      const url = URL.createObjectURL(new Blob([tracker.logFile({ stage: stage.id, gain: GAIN })], { type: 'application/json' }));
       const a = Object.assign(document.createElement('a'), { href: url, download: 'tracking-log.json' });
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -433,8 +400,8 @@ async function openStage(stage) {
       await tracker.start();
       video.hidden = false;
       saveCamera({ on: true });
-      const home = savedHome(tracker.camera, cfg.distance);
-      if (home) { tracker.useHome(home, cfg.distance); moved = { x: 0, z: 0 }; }
+      const home = savedHome(tracker.camera);
+      if (home) { tracker.useHome(home, START_FEET); moved = { x: 0, z: 0 }; }
       say(home ? 'Camera on, with the start spot from last time. If the camera or the spot has moved, press "Set my start spot".' : 'Camera on. Press "Set my start spot", then go stand there.');
     } catch (e) {
       if (!open) return;
@@ -453,8 +420,8 @@ async function openStage(stage) {
     if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
   });
   async function setSpot(still) {
-    const ok = await tracker.setHome(cfg.distance, still);
-    if (ok) saveCamera({ camera: tracker.camera, distance: cfg.distance, home: tracker.home });
+    const ok = await tracker.setHome(START_FEET, still);
+    if (ok) saveCamera({ camera: tracker.camera, home: tracker.home });
     return ok;
   }
   async function goHome() {
@@ -465,7 +432,7 @@ async function openStage(stage) {
     busy = true;
     showBar();
     tracker.forget();
-    say(`Stand on your start spot, ${sec(cfg.distance)} feet from the screen, and face it.`);
+    say(`Stand on your start spot, ${START_FEET} feet from the screen, and face it.`);
     for (let i = 8; i && open; i--) { q('.st-count').textContent = i; await wait(1000); }
     if (!open) return;
     q('.st-count').textContent = '';

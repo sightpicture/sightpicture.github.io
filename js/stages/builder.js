@@ -6,6 +6,7 @@
 import { wallBoxes, visibleFrom, isSteel, keepInside, roundsFor, stageRounds, BARREL_R, SHOULDERS, WALL_HEIGHT } from './rules.js';
 import { CARD, COVERS, openPoints, legal } from './targets.js';
 import { START, PROCEDURE } from './brief.js';
+import { floorText, dimensions, dimsRoom } from './room.js';
 import {
   TYPES, LIMITS, MAX_ITEMS, MAX_NOSHOOTS, MAX_BOXES, SCORING, clamp, blankStage, cleanStage, copyStage, finish, fitBox, fitPort, nextId, nextBox,
 } from './custom.js';
@@ -52,8 +53,8 @@ function refill(box, html) {
 }
 
 // own: your saved stage, when changing one. from: the stage to copy, when starting from one.
-// setup() is the screen and room, open(stage) walks it, save(stage) and remove() change your list.
-export function renderBuilder(app, { key, own, from, back, setup, open, save, remove }) {
+// open(stage) walks it, save(stage) and remove() change your list.
+export function renderBuilder(app, { key, own, from, back, open, save, remove }) {
   if (now?.key !== key) {
     const saved = cleanStage(drafts(app)[key]);
     now = {
@@ -118,10 +119,10 @@ export function renderBuilder(app, { key, own, from, back, setup, open, save, re
   }
   function check() {
     clearTimeout(timer);
-    const done = finish(s.stage, setup());
+    const done = finish(s.stage);
     s.warnings = done.warnings;
     const n = s.stage.targets.length;
-    q('.b-checks').innerHTML = `<p>${n ? `${plural(stageRounds(s.stage), 'round')}, ${plural(n, 'target')}. Par for a Grandmaster is about ${done.stage.par} seconds.` : 'Add a target to get started.'}</p>
+    q('.b-checks').innerHTML = `<p>${n ? `${plural(stageRounds(s.stage), 'round')}, ${plural(n, 'target')}. Par for a Grandmaster is about ${done.stage.par} seconds. It needs ${floorText(s.stage)} of floor.` : 'Add a target to get started.'}</p>
       ${s.warnings.length ? `<ul>${s.warnings.map(w => `<li>${w}</li>`).join('')}</ul>` : n ? '<p>Every target can be shot and fits on screen.</p>' : ''}`;
     q('.b-checks').classList.toggle('bad', s.warnings.length > 0);
     return done.stage;
@@ -246,7 +247,7 @@ export function renderBuilder(app, { key, own, from, back, setup, open, save, re
     const t = s.stage, xs = [t.area.x0, t.area.x1, ...['targets', 'noshoots'].flatMap(k => t[k].map(o => o.x)), ...t.barrels.map(b => b[0]),
       ...t.walls.flatMap(w => { const r = Math.abs(Math.cos((w.turn || 0) * Math.PI / 180)) * w.w / 2; return [w.x - r, w.x + r]; })];
     const far = Math.max(32, t.area.z1, ...['targets', 'noshoots', 'walls'].flatMap(k => t[k].map(o => o.z)), ...t.barrels.map(b => b[1])) + 5;
-    const high = far - Math.min(0, t.area.z0) + 3.5, size = map.getBoundingClientRect();
+    const deep = far - Math.min(0, t.area.z0), high = deep + dimsRoom(deep), size = map.getBoundingClientRect();
     // At least wide enough to fill the box it's in.
     const wide = Math.max(14, ...xs.map(x => Math.abs(x) + 4), high * size.width / size.height / 2 || 0);
     map.setAttribute('viewBox', `${-wide} ${-far} ${wide * 2} ${high}`);
@@ -269,6 +270,7 @@ export function renderBuilder(app, { key, own, from, back, setup, open, save, re
     }
     map.innerHTML = `${lines.join('')}
       <rect class="m-area${t.boxes.length ? ' loose' : ''}" x="${a.x0}" y="${-a.z1}" width="${a.x1 - a.x0}" height="${a.z1 - a.z0}"/>
+      ${dimensions(t, box.height)}
       ${t.boxes.map((b, i) => `<g class="b-box${on('box', i)}" ${tag('box', i)}><rect class="m-box" x="${b.x0}" y="${-b.z1}" width="${b.x1 - b.x0}" height="${b.z1 - b.z0}"/><text x="${(b.x0 + b.x1) / 2}" y="${-b.z1 + 0.9}">${b.id}</text></g>`).join('')}
       ${t.walls.map((w, i) => `<g class="b-wall${on('wall', i)}" ${tag('wall', i)}${w.turn ? ` transform="rotate(${-w.turn} ${w.x} ${-w.z})"` : ''}>
         <rect class="b-hit" x="${w.x - w.w / 2}" y="${-w.z - 1}" width="${w.w}" height="2"/>

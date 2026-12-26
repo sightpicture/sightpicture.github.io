@@ -5,8 +5,9 @@
 // A built stage is the same plain data as the ones in stages.js (see the top of rules.js),
 // with an id that starts with "mine-". `focus` and `par` are worked out, not typed.
 import {
-  canShoot, visibleFrom, keepInside, facing, turnTo, spanOf, across, roomNeeded, isSteel, stageRounds, roundsFor, cleanPlan, BARREL_R, SHOULDERS, WALL_HEIGHT,
+  canShoot, visibleFrom, keepInside, facing, turnTo, spanOf, across, isSteel, stageRounds, roundsFor, cleanPlan, BARREL_R, SHOULDERS, WALL_HEIGHT,
 } from './rules.js';
+import { floorNeeded } from './room.js';
 import { COVERS, legal } from './targets.js';
 
 export const TYPES = { paper: 'Paper', swinger: 'Swinger', steel: 'Mini popper', popper: 'Full-size popper' };
@@ -28,7 +29,7 @@ export const MAX_ITEMS = 40;    // of each kind
 export const MAX_NOSHOOTS = 3;  // in front of one target
 export const MAX_BOXES = 6;
 export const SCORING = ['Comstock', 'Virginia Count'];
-export const SIDE = 12;         // degrees off center that still fit on a 65-inch TV from 10 feet
+export const SIDE = 16;         // degrees off center that still fit on screen, see SCREEN in room.js
 const TV = { left: Math.tan(SIDE * Math.PI / 180), right: Math.tan(SIDE * Math.PI / 180) };
 
 export const clamp = (v, [lo, hi]) => Math.max(lo, Math.min(hi, v));
@@ -217,14 +218,13 @@ function bestView(stage, seen) {
 }
 
 // The stage with its view and par worked out, and anything worth telling its builder.
-// setup is the screen and room: {gain, distance}.
-export function finish(stage, setup) {
+export function finish(stage) {
   const seen = shootFrom(stage), done = { ...stage, ...bestView(stage, seen), par: estimatePar(stage) };
-  return { stage: done, warnings: check(done, seen, setup) };
+  return { stage: done, warnings: check(done, seen) };
 }
 
 const names = ids => (ids.length < 2 ? ids.join('') : `${ids.slice(0, -1).join(', ')} and ${ids.at(-1)}`);
-function check(stage, seen, setup) {
+function check(stage, seen) {
   const out = [], a = stage.area;
   const say = (ids, one, many) => { if (ids.length) out.push(`${names(ids)} ${ids.length > 1 ? many : one}`); };
   const illegal = stage.targets.filter(t => !isSteel(t) && !legal(t)).map(t => t.id);
@@ -242,10 +242,7 @@ function check(stage, seen, setup) {
     return Array.from({ length: n + 1 }, (_, i) => (i / n - 0.5) * w.w).some(d => inArea(w.x + d * Math.cos(turn), w.z + d * Math.sin(turn)));
   };
   if (stage.walls.some(crossesArea) || stage.barrels.some(([x, z]) => inArea(x, z, BARREL_R - 0.2))) out.push('A wall or barrel is inside the shooting area. Nothing stops you from walking through it.');
-  if (setup) {
-    const r = roomNeeded(stage, setup.gain);
-    if (setup.distance - r.deep < 2) out.push('The shooting area is too deep for your room, so you\'d end up at the screen. Make it shallower, start farther back or raise the stage feet.');
-  }
+  if (floorNeeded(stage).nearest < 2) out.push('The shooting area is too deep, so you\'d end up at the screen. Make it shallower or move the start back from it.');
   return out;
 }
 

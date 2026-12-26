@@ -1,8 +1,9 @@
 // Follows you with the camera. Nothing is recorded or sent anywhere: each picture is
 // looked at on this computer and thrown away.
 //
-// Distance comes from how long your torso looks (shoulders to hips), compared with how long
-// it looked on your start spot. Unlike shoulder width, that holds when you turn sideways.
+// Distance comes from matching the tracker's 3D guess at your head, shoulders and hips to where
+// they are in the picture. The length of your torso alone won't do: raising a gun hides part of
+// it, which read as a step of a foot or two.
 
 const DIR = new URL('../../vendor/tracking/', import.meta.url).href;
 const VIEW = 68 * Math.PI / 180; // a typical laptop camera's width of view
@@ -24,12 +25,32 @@ async function loadDetector() {
 
 // Your shoulders and hips from one picture, or null when they aren't all really in it. The
 // tracker guesses at parts past the edge, and those guesses made the view jump.
-export function readBody(p, aspect) {
+export function readBody(p, aspect, world) {
   const edge = 0.01;
   if (!p || ![11, 12, 23, 24].every(i => p[i].visibility > 0.6 && p[i].x > edge && p[i].x < 1 - edge && p[i].y > edge && p[i].y < 1 - edge)) return null;
   const mid = (i, j) => ({ x: (p[i].x + p[j].x) / 2 * aspect, y: (p[i].y + p[j].y) / 2 });
   const s = mid(11, 12), h = mid(23, 24), l = Math.hypot(s.x - h.x, s.y - h.y);
-  return l > 0.03 ? { u: s.x - aspect / 2, l } : null;
+  const away = l > 0.03 ? howFar(p, world, aspect) : 0;
+  return away > 0 ? { u: s.x - aspect / 2, near: 1 / away } : null;
+}
+
+// How far away you are, as a multiple of the 3D guess's own size: the spot along the camera's
+// line where those points land closest to the ones in the picture (least squares).
+const HEAD = [0, 7, 8], TORSO = [11, 12, 23, 24];
+export function howFar(p, world, aspect) {
+  const focal = aspect / 2 / Math.tan(VIEW / 2), inside = i => p[i].x > 0 && p[i].x < 1 && p[i].y > 0 && p[i].y < 1;
+  const points = (HEAD.every(inside) ? [...HEAD, ...TORSO] : TORSO).map(i => ({
+    u: (p[i].x - 0.5) * aspect / focal, v: (p[i].y - 0.5) / focal, ...{ x: world[i].x, y: world[i].y, z: world[i].z },
+  }));
+  // Each point gives across + x = u * (away + z), and the same down with y and v.
+  const mean = f => points.reduce((n, q) => n + f(q), 0) / points.length;
+  const u = mean(q => q.u), v = mean(q => q.v), a = mean(q => q.u * q.z - q.x), b = mean(q => q.v * q.z - q.y);
+  let top = 0, bottom = 0;
+  for (const q of points) {
+    top -= (q.u - u) * (q.u * q.z - q.x - a) + (q.v - v) * (q.v * q.z - q.y - b);
+    bottom += (q.u - u) ** 2 + (q.v - v) ** 2;
+  }
+  return top / bottom;
 }
 
 // How far your shoulders are turned to your right of facing the camera, in radians. world is
@@ -37,9 +58,9 @@ export function readBody(p, aspect) {
 export const shoulderTurn = world => Math.atan2(world[12].z - world[11].z, world[11].x - world[12].x);
 
 // Where you are, in real feet from your start spot, from two body readings.
-// u: how far right of the picture's middle; l: torso length. Both are shares of picture height.
+// u: how far right of the picture's middle, as a share of its height. near: 1 over how far away.
 export function locate(home, now, distance, aspect) {
-  const away = distance * home.l / now.l;
+  const away = distance * home.near / now.near;
   const focal = aspect / 2 / Math.tan(VIEW / 2);
   // The camera faces you, so your right is the picture's left.
   return { side: -(now.u * away - home.u * distance) / focal, forward: distance - away };
@@ -127,7 +148,7 @@ export class Steady {
 // Turning your upper body turns the view the same way. Small turns do nothing, so aiming around
 // the screen holds it still, and past that the view turns farther than you do, so you can keep
 // your eyes on the screen. All in radians.
-const DEAD = 6 * Math.PI / 180, GAIN = 1.8, MOST = 40 * Math.PI / 180;
+const DEAD = 10 * Math.PI / 180, GAIN = 1.5, MOST = 40 * Math.PI / 180;
 const FACING = 75 * Math.PI / 180; // turned farther than this, you aren't looking at the screen
 const BACK = 0.4;                  // seconds facing it again before the view follows you
 // Off to one side, you look turned to the camera even when you face straight ahead: by the angle
@@ -231,7 +252,7 @@ export class Tracker {
         frame = v.currentTime;
         const now = performance.now(), aspect = v.videoWidth / v.videoHeight;
         const found = d.detectForVideo(v, now), points = found.landmarks[0];
-        const body = readBody(points, aspect);
+        const body = readBody(points, aspect, found.worldLandmarks[0]);
         const took = performance.now() - now;
         let raw = null;
         if (body) {
@@ -272,7 +293,7 @@ export class Tracker {
     const v = this.video;
     return `${this.stream?.getVideoTracks()[0]?.label ?? ''} ${v.videoWidth}x${v.videoHeight}`;
   }
-  // Go back to a start spot set earlier: {u, l, turn} from setHome.
+  // Go back to a start spot set earlier: {u, near, turn} from setHome.
   useHome(home, distance) {
     this.home = home;
     this.distance = distance;
@@ -293,10 +314,10 @@ export class Tracker {
     if (!this.on || got.length < 5) return false;
     const middle = key => got.map(g => g[key]).sort((a, b) => a - b)[got.length >> 1];
     const spread = key => Math.max(...got.map(g => g[key])) - Math.min(...got.map(g => g[key]));
-    if (still && (spread('u') > 0.03 || spread('l') > 0.12 * middle('l'))) return false;
+    if (still && (spread('u') > 0.03 || spread('near') > 0.12 * middle('near'))) return false;
     // Some people stand a little sideways. More than that is a bad reading.
     const turn = middle('turn');
-    this.useHome({ u: middle('u'), l: middle('l'), turn: Math.abs(turn) < 0.45 ? turn : 0 }, distance);
+    this.useHome({ u: middle('u'), near: middle('near'), turn: Math.abs(turn) < 0.45 ? turn : 0 }, distance);
     this.note('start spot set');
     return true;
   }

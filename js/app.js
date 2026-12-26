@@ -706,12 +706,11 @@ function renderInstructions() {
       <h3>Shoot a stage</h3>
       <ol class="prose">
         <li>Open the app on a laptop and plug it into a TV or monitor with a cable. Wireless casting adds delay.</li>
-        <li>On the <strong>Stages</strong> tab, pick a stage. Enter your screen size and how far back you'll stand, so the stage moves the right amount when you do.</li>
+        <li>On the <strong>Stages</strong> tab, pick a stage. Its page shows the floor you need. Every stage starts 10 feet from the screen, and each foot you move is 4 feet on the stage.</li>
         <li>Press <strong>Open the stage</strong>. Turn on the camera and point it so it sees your shoulders and hips, then press <strong>Set my start spot</strong> and go stand there. A piece of tape on the floor helps you find it again. The arrow keys work too.</li>
         <li>You only do that once. The next stage turns the camera on and uses the same start spot, also after you close the app. If the camera has moved a little, stand still on your spot when you start a run and it's set again. If it has moved a lot, press <strong>Set my start spot</strong>.</li>
         <li>The view tilts down by itself when you get close to a low target, like steel behind a barrel. Press <strong>F</strong> to look farther down and <strong>R</strong> to look up.</li>
         <li>The view turns toward the targets you can shoot from where you stand. To see farther to a side, turn your upper body that way with the camera on, or press <strong>Q</strong> or <strong>E</strong>. Face the screen squarely when you set your start spot.</li>
-        <li>A small screen shows only a thin slice of the stage at true size, so it starts in a wide view with smaller targets. <strong>True size</strong> switches back.</li>
         <li>White targets are no-shoots, and black paint is hard cover: treat it as a wall. Every target leaves at least USPSA's minimum of A-zone open.</li>
         <li>Read the stage brief, on the stage's page or under <strong>Brief</strong>. It covers where you start, what you do and how it's scored.</li>
         <li>Walls are solid. Press <strong>Mesh walls</strong> for the see-through orange kind most clubs use.</li>

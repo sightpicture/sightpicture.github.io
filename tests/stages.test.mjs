@@ -3,8 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { STAGES } from '../js/stages/stages.js';
 import {
-  canSee, canShoot, visibleFrom, keepInside, facing, heading, turnTo, roundCount, uncovered, arrivals, cleanPlan, planFeet, stagePar, stageRounds, roomNeeded, reach, lookDown, targetY, EYE, isSteel,
+  canSee, canShoot, visibleFrom, keepInside, facing, heading, turnTo, roundCount, uncovered, arrivals, cleanPlan, planFeet, stagePar, stageRounds, reach, lookDown, targetY, EYE, isSteel,
 } from '../js/stages/rules.js';
+import { SCREEN, GAIN, START_FEET, floorNeeded } from '../js/stages/room.js';
 import { CARD, COVERS, inside, legal, openPoints } from '../js/stages/targets.js';
 import { briefFor, START } from '../js/stages/brief.js';
 
@@ -180,8 +181,8 @@ const fits = (s, p, t, view) => {
   const slope = y => Math.tan(Math.atan((y - EYE) / ahead) + tilt);
   return slope(targetY(t) + half) <= view.up && slope(targetY(t) - half) >= -view.down;
 };
-// 65 inches, starting 10 feet back, and getting closer to it as you move up at 4 stage feet a foot.
-const tvFrom = (s, p) => reach({ width: 4.72, distance: 10 - (p.z - s.start.z) / 4, side: (p.x - s.start.x) / 4 }, 16 / 9);
+// The picture every screen shows, see room.js.
+const tvFrom = (s, p) => reach({ ...SCREEN, side: (p.x - s.start.x) / GAIN }, 16 / 9);
 
 test('the view tilts down for low steel up close and stays level otherwise', () => {
   const s = STAGES.find(x => x.id === 'barrel-row');
@@ -217,8 +218,8 @@ for (const s of STAGES) {
   test(`${s.title}: ids are unique, the start is inside the area, and it fits a room`, () => {
     assert.equal(new Set(s.targets.map(t => t.id)).size, s.targets.length);
     assert.deepEqual(keepInside(s, s.start), s.start);
-    const r = roomNeeded(s, 4);
-    assert.ok(r.wide <= 6.5 && r.deep <= 5);
+    const r = floorNeeded(s);
+    assert.ok(r.wide <= 6.5 && r.deep <= 5 && r.nearest >= 5);
     assert.ok(stageRounds(s) >= 7);
   });
 }
@@ -240,6 +241,27 @@ for (const s of STAGES) {
         was = h;
       }
     }
+  });
+}
+test('every step forward makes targets bigger, however far off they are', () => {
+  for (const away of [15, 25, 40]) {
+    const size = z => 1.5 / (away - z) / (SCREEN.width / SCREEN.distance);
+    assert.ok(size(GAIN) > size(0) * 1.1, `${away} ft`);
+  }
+});
+for (const s of STAGES) {
+  test(`${s.title}: swaying where you stand doesn't swing the view`, () => {
+    let total = 0, n = 0;
+    for (const from of [-0.3, 0, 0.3]) for (const p of spots(s)) {
+      const view = tvFrom(s, p);
+      let turn = from;
+      for (let i = 0; i < 60; i++) turn = heading(s, p, view, turn);
+      // Swaying an inch and coming back once it has settled leaves it about where it was.
+      const near = keepInside(s, { x: p.x + 0.33, z: p.z }), sway = heading(s, near, tvFrom(s, near), turn), back = heading(s, p, view, sway);
+      total += Math.abs(back - turn);
+      n++;
+    }
+    assert.ok(total / n < 0.02, `${total / n}`);
   });
 }
 test('stage ids are unique', () => assert.equal(new Set(STAGES.map(s => s.id)).size, STAGES.length));

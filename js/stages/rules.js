@@ -191,9 +191,12 @@ export function across(stage, p) {
 // view turns smoothly and holds still when you do. Each spot is worked out once.
 const STEP = 0.5, BLEND = 1.5; // feet
 const spans = new WeakMap();
-export function heading(stage, p, view) {
+// from is the way the view is turned now. It stays there while what you can shoot is on screen
+// with a little to spare, so small steps don't swing it.
+const SPARE = 0.88;
+export function heading(stage, p, view, from = facing(stage, p)) {
   if (!spans.has(stage)) spans.set(stage, new Map());
-  const known = spans.get(stage), base = facing(stage, p);
+  const known = spans.get(stage), base = from;
   let lo = 0, hi = 0, seen = 0, all = 0;
   for (let i = Math.ceil((p.x - BLEND) / STEP); i * STEP < p.x + BLEND; i++) {
     for (let k = Math.ceil((p.z - BLEND) / STEP); k * STEP < p.z + BLEND; k++) {
@@ -205,7 +208,7 @@ export function heading(stage, p, view) {
     }
   }
   if (!seen) return base;
-  const want = turnTo({ lo: lo / seen, hi: hi / seen }, base, across(stage, p), view);
+  const want = turnTo({ lo: lo / seen, hi: hi / seen }, base, across(stage, p), { left: view.left * SPARE, right: view.right * SPARE });
   return base + (want - base) * Math.min(1, seen / all * 2.5);
 }
 
@@ -294,8 +297,3 @@ export function arrivals(plan, path) {
 const SHARE = { GM: 1, M: 0.95, A: 0.85, B: 0.75, C: 0.6, D: 0.4 };
 export const stagePar = (stage, cls) => Math.round(stage.par / SHARE[cls] * 2) / 2;
 
-// The clear floor you need, in real feet, when each foot you move covers `gain` stage feet.
-export function roomNeeded(stage, gain) {
-  const a = stage.area;
-  return { wide: (a.x1 - a.x0) / gain, deep: (a.z1 - a.z0) / gain };
-}

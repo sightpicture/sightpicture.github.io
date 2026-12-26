@@ -15,8 +15,8 @@ export const STAGES = [
     area: { x0: -7, x1: 7, z0: 0, z1: 8 }, start: { x: 0, z: 0 }, focus: 28,
     walls: [{ x: 0, z: 10, w: 3.6 }],
     targets: [
-      { id: 'T1', type: 'paper', x: -5, z: 24, cover: 'slashLeft' },
-      { id: 'T2', type: 'paper', x: 5, z: 24 },
+      { id: 'T1', type: 'paper', x: -6.5, z: 24, cover: 'slashLeft' },
+      { id: 'T2', type: 'paper', x: 6.5, z: 24 },
       { id: 'T3', type: 'paper', x: 0, z: 27, noshoots: [{ x: 20, y: 10 }] },
       { id: 'S1', type: 'steel', x: 2.6, z: 28 },
     ],
