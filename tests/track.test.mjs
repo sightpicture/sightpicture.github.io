@@ -1,7 +1,7 @@
 // Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Steady, Pointing, Tracker, gunAngle, locate, readBody, gunUp, makeHome, moveHome, homeAt } from '../js/stages/track.js';
+import { Steady, Pointing, Tracker, gunAngle, locate, readBody, gunUp, makeHome, moveHome, homeAt, Upright } from '../js/stages/track.js';
 
 // The same "random" numbers every time, spread like camera noise.
 function noise(seed = 7) {
@@ -179,4 +179,21 @@ test('it keeps watching after nobody was in the picture', async () => {
   const t = await watch([null, null, you, null, you]);
   assert.ok(t.reading, 'and sees you when you come in');
   assert.equal(t.log.length, 5);
+});
+
+test('leaning moves the view with your head, stepping the same as before, and old start spots still work', () => {
+  const at = (head, shoulders, hip, near = 0.3) => ({ u: shoulders, near, head, hip, hands: 1 }), home = at(0, 0, 0);
+  const step = locate(home, at(-0.2, -0.2, -0.2), 10, 16 / 9), lean = locate(home, at(-0.2, -0.15, -0.04), 10, 16 / 9);
+  assert.ok(Math.abs(step.side - lean.side) < 1e-9 && Math.abs(step.lean) < 1e-9 && lean.lean > 1);
+  const old = locate({ u: 0, near: 0.3, hands: 1 }, at(-0.2, -0.15, -0.04), 10, 16 / 9);
+  assert.ok(Math.abs(old.side - lean.side * 0.75) < 1e-9 && old.lean === 0);
+});
+test('leaning keeps your distance, and standing up or stepping brings it back', () => {
+  const u = new Upright();
+  let t = 0;
+  const go = (o, seconds) => { let f; for (const end = t + seconds; t < end; t += 1 / 30) f = u.read(o, t); return f; };
+  assert.ok(Math.abs(go({ forward: 1, lean: 0 }, 1) - 1) < 0.01);
+  assert.ok(Math.abs(go({ forward: 0.4, lean: 1 }, 2) - 1) < 0.01);
+  assert.equal(go({ forward: 0.4, lean: 0.1 }, 0.1), 0.4);
+  assert.equal(go({ forward: 2, lean: 0 }, 1), 2);
 });

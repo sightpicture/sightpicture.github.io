@@ -31,7 +31,10 @@ export function readBody(p, aspect, world) {
   const mid = (i, j) => ({ x: (p[i].x + p[j].x) / 2 * aspect, y: (p[i].y + p[j].y) / 2 });
   const s = mid(11, 12), h = mid(23, 24), l = Math.hypot(s.x - h.x, s.y - h.y);
   const away = l > 0.03 ? howFar(p, world, aspect) : 0;
-  return away > 0 ? { u: s.x - aspect / 2, near: 1 / away } : null;
+  if (!(away > 0)) return null;
+  // Your head, when both ears are in the picture. Its middle stays put when you only look around.
+  const head = [7, 8].every(i => p[i].visibility > 0.5 && p[i].x > edge && p[i].x < 1 - edge && p[i].y > edge) ? mid(7, 8).x : s.x;
+  return { u: s.x - aspect / 2, near: 1 / away, head: head - aspect / 2, hip: h.x - aspect / 2 };
 }
 
 // How far away you are, as a multiple of the 3D guess's own size: the spot along the camera's
@@ -88,12 +91,12 @@ export function homeAt(home, hands) {
   const low = home.low;
   if (!low) return home;
   const up = Math.max(0, Math.min(1, (hands - low.hands) / (home.hands - low.hands))), mix = k => low[k] + (home[k] - low[k]) * up;
-  return { u: mix('u'), near: mix('near') };
+  return { u: mix('u'), near: mix('near'), ...(Number.isFinite(home.head) && Number.isFinite(low.head) ? { head: mix('head'), hip: mix('hip') } : {}) };
 }
 // The same start spot after the camera, or the spot, has moved a little: now is you standing on it.
 export function moveHome(home, now) {
   const was = homeAt(home, now.hands), near = now.near / was.near, u = now.u - was.u;
-  const moved = p => ({ ...p, u: p.u + u, near: p.near * near });
+  const moved = p => ({ ...p, u: p.u + u, near: p.near * near, ...(Number.isFinite(p.head) ? { head: p.head + u, hip: p.hip + u } : {}) });
   return { ...moved(home), low: home.low && moved(home.low) };
 }
 // One start spot from the two readings. low is dropped when your hands didn't move between them,
@@ -110,7 +113,28 @@ export function locate(home, now, distance, aspect) {
   const away = distance * home.near / now.near;
   const focal = aspect / 2 / Math.tan(VIEW / 2);
   // The camera faces you, so your right is the picture's left.
-  return { side: -(now.u * away - home.u * distance) / focal, forward: distance - away };
+  const across = k => -(now[k] * away - home[k] * distance) / focal;
+  // What you see past a wall depends on where your head is, and leaning moves it about a third farther
+  // than your shoulders. Stepping moves both the same. Spots saved before this have shoulders only.
+  if (![home.head, home.hip, now.head, now.hip].every(Number.isFinite)) return { side: across('u'), forward: distance - away, lean: 0 };
+  const side = across('head');
+  return { side, forward: distance - away, lean: side - across('hip') };
+}
+
+// Leaning tilts your body, which reads as half a foot farther away and pulled the view back from the
+// wall you're leaning around. So while you lean, your distance stays what it was before.
+const LEAN = [0.3, 0.6]; // feet your head is to one side of your hips: where this begins, and is complete
+export class Upright {
+  constructor() { this.reset(); }
+  reset() { this.forward = null; this.last = -Infinity; }
+  // Gives the forward to use for one reading from locate().
+  read({ forward, lean }, time) {
+    const much = Math.max(0, Math.min(1, (Math.abs(lean) - LEAN[0]) / (LEAN[1] - LEAN[0])));
+    if (this.forward == null || time - this.last > LOST_MS / 1000) this.forward = forward;
+    else if (!much) this.forward += (forward - this.forward) * (1 - Math.exp(-Math.min(0.2, time - this.last) / 0.15));
+    this.last = time;
+    return forward + (this.forward - forward) * much;
+  }
 }
 
 // ---------- turning shaky readings into steady movement ----------
@@ -264,6 +288,7 @@ export class Tracker {
     this.seenAt = 0;
     this.steady = new Steady();
     this.pointing = new Pointing();
+    this.upright = new Upright();
     this.log = [];
   }
 
@@ -302,6 +327,7 @@ export class Tracker {
     this.home = this.reading = null;
     this.steady.reset();
     this.pointing.reset();
+    this.upright.reset();
   }
 
   look(d, stream) {
@@ -326,6 +352,7 @@ export class Tracker {
           const home = this.home && homeAt(this.home, body.hands);
           raw = home ? locate(home, body, this.distance, aspect) : null;
           if (raw) {
+            raw.forward = this.upright.read(raw, now / 1000);
             raw.gun = body.hands > GUN_UP && body.gun != null ? body.gun - this.home.gun : null;
             follow(this.steady, this.pointing, raw, now / 1000, this.distance);
             this.onReading?.({ t: now / 1000, took: took / 1000, ...raw });
@@ -367,10 +394,10 @@ export class Tracker {
     this.home = home;
     this.distance = distance;
     this.steady.reset();
-    this.pointing.reset();
+    this.pointing.reset(); this.upright.reset();
   }
 
-  forget() { this.home = null; this.steady.reset(); this.pointing.reset(); }
+  forget() { this.home = null; this.steady.reset(); this.pointing.reset(); this.upright.reset(); }
 
   // How you look standing on your start spot: {u, near, hands, gun}, or null if it couldn't see you.
   // With `still`, also null unless you stood still.
@@ -386,6 +413,6 @@ export class Tracker {
     if (still && (spread('u') > 0.03 || spread('near') > 0.08 * middle('near') || spread('turn') > 0.12 || spread('hands') > 0.3)) return null;
     // Some people hold their gun a little to one side. More than that is a bad reading.
     const guns = got.map(g => g.gun).filter(Number.isFinite).sort((a, b) => a - b), gun = guns[guns.length >> 1] ?? 0;
-    return { u: middle('u'), near: middle('near'), hands: middle('hands'), gun: Math.abs(gun) < 0.35 ? gun : 0 };
+    return { u: middle('u'), near: middle('near'), head: middle('head'), hip: middle('hip'), hands: middle('hands'), gun: Math.abs(gun) < 0.35 ? gun : 0 };
   }
 }
