@@ -82,7 +82,7 @@ test('moves they skip fail, and say what was read', () => {
 test('a swing too small for the edge says both angles', () => {
   // Jordan's right swing on a screen the test hadn't measured.
   const run = perform({ swing: [15, 25], learn: false }), r = by(run, 'swingRight');
-  assert.match(r.why[0], /Your gun read 1[3-7]° right\. The view starts turning at 1[78]°/);
+  assert.match(r.why[0], /Your gun read 1[3-7]° right\. The view starts turning at 1[56]°/);
   assert.ok(by(run, 'swingLeft').ok);
   const e = turnsAt({ side: 0, forward: 0 }, 10, STANDARD);
   assert.ok(Math.abs(e.right + e.left) < 1e-9);
@@ -108,7 +108,7 @@ test('the wrong tape distance is questioned, not tuned to', () => {
 test('repeating one move keeps the tuning worked out for the rest', () => {
   const tuning = cleanTuning({ forward: 1.3, follow: { side: 1.2, forward: 0.8 }, slack: { side: 0.1, forward: 0.2 }, screen: { right: 1, left: 1.1 }, rate: { right: 7, left: 5 } });
   assert.deepEqual(tune(perform({ ids: ['leanLeft'], tuning })).tuning, tuning);
-  const { tuning: after } = tune(perform({ ids: ['swingLeft'], tuning, swing: [15, 15] }));
+  const { tuning: after } = tune(perform({ ids: ['swingLeft'], tuning, swing: [14, 14] }));
   assert.ok(after.rate.left > 6);
   assert.deepEqual({ ...after, rate: { ...after.rate, left: 5 } }, tuning);
 });

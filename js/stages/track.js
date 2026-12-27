@@ -226,9 +226,10 @@ export class Steady {
 // Pointing your gun past the edge of the screen turns the view that way, faster the farther past
 // it you point. Aim back at the screen and the view stays where it is, so you can shoot what you
 // turned to. Pointing straight ahead when you're off to one side never counts. All in radians.
-export const MARGIN = 4 * Math.PI / 180;  // past the edge before it counts, so aiming at the edge doesn't
+export const MARGIN = 2.5 * Math.PI / 180; // past the edge before it counts, so aiming at the edge doesn't. On a monitor
+                                          // the edges are close, and 4 was most of a small swing
 const EDGE = 30 * Math.PI / 180;   // up close the edges are far apart. Past this it counts anyway
-const ASKEW = 0.3;                 // seen from off to one side, pointing reads this share of the angle too far
+const ASKEW = 0.45;                // seen from off to one side, pointing reads up to this share of the angle too far
 const FASTEST = 60 * Math.PI / 180;
 
 // Where the edges of the screen are from where you stand: {right, left}, with left negative.
