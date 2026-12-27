@@ -27,7 +27,7 @@ const target = id => PLACE.targets.find(t => t.id === id);
 
 // ---------- the moves ----------
 // Each one ends back in the middle with your gun up, so any of them can be run alone.
-// cues: [id, seconds, what to do]. People start a second or two after a cue, once they've heard it out.
+// cues: [id, seconds, what to do]. The seconds are a guide: see finished().
 // kind: which check below judges it. ways: which way a step or lean goes. more: only in the data run.
 export const STILL = { id: 'still', name: 'Stand still', kind: 'still', cues: [['still', 3, 'Hold still, gun up']] };
 const OUT = { right: { side: 1, forward: 0 }, left: { side: -1, forward: 0 }, forward: { side: 0, forward: 1 }, both: { side: 1, forward: 1 } };
@@ -43,8 +43,8 @@ const QUICK = [
   { id: 'edges', name: 'Aim at the edges', kind: 'edges', cues: [['right', 3.5, 'Aim at the right edge of the screen'], ['left', 3.5, 'Aim at the left edge of the screen'], ['back', 2, 'Aim at the middle']] },
   { id: 'swingRight', name: 'Swing right', kind: 'swing', way: 1, cues: [['out', 3.5, 'Swing your gun right, well past the screen'], ['back', 3.5, 'Aim back at the screen']] },
   { id: 'swingLeft', name: 'Swing left', kind: 'swing', way: -1, cues: [['out', 3.5, 'Swing your gun left, well past the screen'], ['back', 3.5, 'Aim back at the screen']] },
-  { id: 'findRight', name: 'Turn to target 10', kind: 'find', shows: '10', way: 1, cues: [['out', 8, 'Bring target 10 onto the screen, then aim at it'], ['back', 2.5, 'Aim at the middle']] },
-  { id: 'findLeft', name: 'Turn to target 2', kind: 'find', shows: '2', way: -1, cues: [['out', 8, 'Bring target 2 onto the screen, then aim at it'], ['back', 2.5, 'Aim at the middle']] },
+  { id: 'findRight', name: 'Turn to target 10', kind: 'find', shows: '10', way: 1, cues: [['out', 8, 'Turn right to target 10, then aim at it'], ['back', 2.5, 'Aim at the middle']] },
+  { id: 'findLeft', name: 'Turn to target 2', kind: 'find', shows: '2', way: -1, cues: [['out', 8, 'Turn left to target 2, then aim at it'], ['back', 2.5, 'Aim at the middle']] },
   { id: 'gun', name: 'Lower and raise your gun', kind: 'gun', cues: [['lower', 3.5, 'Lower your gun'], ['raise', 3.5, 'Raise it and aim at the middle']] },
 ];
 const quick = id => QUICK.find(m => m.id === id), again = id => ({ ...quick(id), id: `${id}2`, name: `${quick(id).name}, again`, more: true });
@@ -125,11 +125,34 @@ export function offScreen(frame, id, aspect) {
   return right > 0 ? right : left < 0 ? left : 0;
 }
 
+// Whether you've done what a cue asked, so the next can start. People begin 1 to 2 seconds after a
+// cue, and a fixed time cut the slow ones off. So it waits until you've moved and then held still, and
+// gives up a little after the guide time. now and start are in seconds.
+const LEAST = 1.8, LATER = 1.5, LONGEST = 3.5; // seconds: LATER if you never moved, LONGEST if you did
+export function finished(run, move, [, seconds], start, now) {
+  const gone = now - start;
+  if (move.kind === 'still' || move.kind === 'aims') return gone >= seconds;
+  if (gone < LEAST) return false;
+  const cue = { start, end: now }, looks = during(run.looks, cue).filter(o => o.seen);
+  if (move.kind === 'find' && seconds > 5) {
+    const last = during(run.frames, cue, now - 1.2);
+    return gone >= seconds + LONGEST || last.length > 0 && last.every(f => offScreen(f, move.shows, run.aspect) === 0);
+  }
+  const first = looks.filter(o => o.t < start + 0.3), from = k => { const l = first.map(o => o[k]).filter(Number.isFinite); return l.length ? middle(l) : null; };
+  const was = { side: from('side'), forward: from('forward'), gun: from('gun') }, off = (k, far) => was[k] != null && looks.filter(o => Number.isFinite(o[k]) && Math.abs(o[k] - was[k]) > far).length >= ENOUGH;
+  const moved = off('side', 0.35) || off('forward', 0.6) || off('gun', 4 * DEGREE) || looks.some(o => o.up !== looks[0].up);
+  if (!moved) return gone >= seconds + LATER;
+  const held = move.kind === 'swing' ? 1.6 : 1.1, last = looks.filter(o => o.t > now - held), guns = last.map(o => o.gun).filter(Number.isFinite);
+  const still = last.length >= ENOUGH && last[0].t < now - held + 0.4 && span(last.map(o => o.side)) < 0.25 && span(last.map(o => o.forward)) < 0.5 && span(guns) < 6 * DEGREE;
+  return still || gone >= seconds + LONGEST;
+}
+
 // ---------- one run ----------
 // run: {distance, aspect, tuning, marks, looks, frames}, with every time in seconds on one clock.
 //   marks {move, cue, start, end, tuning}  tuning is what the view was using then
 //   looks {t, took, seen, side, forward, gun, hands}  each camera picture. gun is null when it's
-//     down or can't be seen. hands is false when they can't be seen
+//     down or can't be seen. hands is false when they can't be seen. legs is how surely your knees
+//     are seen, 0 to 1. up is whether your gun is up
 //   frames {t, side, forward, turn, rate}  each picture drawn. rate is how fast your gun turned the view
 const during = (list, m, from = m.start) => list.filter(o => o.t >= from && o.t < m.end);
 const holding = (list, m) => during(list, m, m.end - HOLD);
@@ -232,6 +255,8 @@ function checkStep(run, [out, back], ways, { least = MOVED, shows = null, before
     const read = farthest(guns(run, out), Math.sign(turned));
     why.push(`The view turned ${deg(turned)} ${side(turned)} by itself${read == null ? '' : `, because your gun read ${deg(read)} ${side(turned)}`}.`);
   }
+  const legs = sorted(seenIn(run, out).map(o => o.legs).filter(Number.isFinite));
+  if (why.length && legs.length && legs[Math.floor(legs.length * 0.2)] < 0.85) why.push('Something hid your legs there, which throws off how far away you read. Check for furniture between you and the camera.');
   if (shows) {
     const at = f => ({ x: PLACE.start.x + f.side * GAIN, z: PLACE.start.z + f.forward * GAIN }), t = target(shows);
     const f = during(run.frames, out), saw = f.some(o => canSee(PLACE, at(o), t));

@@ -1,7 +1,7 @@
 // The local movement test's checks. Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PLACE, MOVES, TAPE, DEGREE as D, movesFor, secondsFor, cleanTuning, results, tune, changes, learnScreen, turnsAt } from '../movetest/course.js';
+import { PLACE, MOVES, STILL, TAPE, DEGREE as D, movesFor, secondsFor, cleanTuning, results, tune, changes, learnScreen, turnsAt, finished } from '../movetest/course.js';
 import { STANDARD, Steady, Pointing, follow } from '../js/stages/track.js';
 import { View } from '../js/stages/view.js';
 import { canSee, keepInside, visibleFrom } from '../js/stages/rules.js';
@@ -117,6 +117,34 @@ test('edges it learned turn a 15 degree swing', () => {
   assert.ok(Math.abs(tuning.screen.right - 1) < 0.4 && Math.abs(tuning.screen.left - 1) < 0.4);
   assert.ok(by(perform({ swing: [15, 19], tuning }), 'swingRight').ok);
   assert.ok(changes(STANDARD, tuning).length > 0);
+});
+test('a cue waits for someone slow, then moves on once they hold still', () => {
+  const swing = MOVES.find(m => m.id === 'swingLeft'), step = MOVES.find(m => m.id === 'left'), run = { looks: [], frames: [], aspect: 16 / 9 };
+  // Someone who starts `late` seconds after the cue and takes half a second.
+  const done = (m, late, to) => {
+    const n = noise(5), looks = [];
+    for (let t = 0; t < 12; t += 1 / 30) {
+      const k = Math.max(0, Math.min(1, (t - late) / 0.5));
+      looks.push({ t, seen: true, side: (to.side ?? 0) * k + n(0.02), forward: n(0.06), gun: (to.gun ?? 0) * k + n(D / 2), up: true });
+      if (finished({ ...run, looks }, m, m.cues[0], 0, t)) return t;
+    }
+    return Infinity;
+  };
+  for (const late of [0.7, 1.4, 2.2]) {
+    const s = done(step, late, { side: -2 }), g = done(swing, late, { gun: -20 * D });
+    assert.ok(s > late + 1.3 && s < late + 2.3, `step ${late}: ${s}`);
+    assert.ok(g > late + 1.8 && g < late + 2.8, `swing ${late}: ${g}`);
+  }
+  const never = done(step, 99, {});
+  assert.ok(never > 4.4 && never < 4.6, `${never}`);
+  assert.ok(Math.abs(done(STILL, 99, {}) - 3) < 0.1);
+});
+test('legs hidden by furniture are named when a step goes wrong', () => {
+  const run = perform({ ids: ['left'], reads: 1 }), out = run.marks.find(m => m.cue === 'out');
+  assert.ok(by(run, 'left').ok);
+  for (const f of run.frames) if (f.t >= out.start + 1 && f.t < out.end + 1) f.forward -= 0.8;
+  for (const o of run.looks) o.legs = o.t >= out.start + 1 && o.t < out.end ? 0.6 : 0.99;
+  assert.match(by(run, 'left').why.join(' '), /back\. .*hid your legs/);
 });
 test('saved tuning that makes no sense falls back to standard', () => {
   for (const junk of [null, 7, [], { forward: 50, follow: 3, screen: { right: 'a', left: -1 } }]) assert.deepEqual(cleanTuning(junk), STANDARD);

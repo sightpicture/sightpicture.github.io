@@ -229,7 +229,7 @@ async function toggleCamera() {
       const record = tracker.record;
       tracker.record = function (now, took, p, raw, body) {
         record.call(this, now, took, p, raw, body);
-        const o = { t: now / 1000, took: took / 1000, seen: !!raw, side: raw?.side ?? 0, forward: raw?.forward ?? 0, gun: raw?.gun ?? null, up: (body?.hands ?? 0) > GUN_UP, hands: !!p && Math.min(p[15].visibility, p[16].visibility) >= 0.5 };
+        const o = { t: now / 1000, took: took / 1000, seen: !!raw, side: raw?.side ?? 0, forward: raw?.forward ?? 0, gun: raw?.gun ?? null, up: (body?.hands ?? 0) > GUN_UP, hands: !!p && Math.min(p[15].visibility, p[16].visibility) >= 0.5, legs: p ? Math.min(p[25].visibility, p[26].visibility) : null };
         looks.push(o);
         if (looks.length > 100) looks.shift();
         run?.looks.push(o);
@@ -383,12 +383,13 @@ async function once(moves, was, signal, label) {
       const { right, left } = course.learnScreen(mine);
       if (right != null || left != null) tracker.tuning = { ...was, screen: { right: right ?? was.screen.right, left: left ?? was.screen.left } };
     }
-    for (const [id, time, text] of m.cues) {
+    for (const c of m.cues) {
+      const [id, , text] = c;
       cue.innerHTML = `${text}<small>${label || `${++n} of ${total}`}</small>`;
       talk(text);
       tracker.note(`${m.id} ${id}`);
       const start = seconds();
-      await wait(time * 1000, signal);
+      do await wait(100, signal); while (!course.finished(mine, m, c, start, seconds()));
       mine.marks.push({ move: m.id, cue: id, start, end: seconds(), tuning: tracker.tuning });
     }
     const done = course.results(mine);
