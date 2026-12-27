@@ -176,6 +176,7 @@ export function createScene(canvas) {
 
   return {
     load, showMarks, showWalls, draw, camera,
+    get scene() { return scene; }, // what load() built, for adding to
     dispose() { free(scene); renderer.dispose(); renderer.forceContextLoss(); },
   };
 }

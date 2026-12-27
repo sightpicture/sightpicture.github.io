@@ -7,10 +7,11 @@ import { briefFor } from './brief.js';
 import { cleanStages, isMine, refitPlan } from './custom.js';
 import { renderBuilder } from './builder.js';
 import {
-  wallEnds, visibleFrom, keepInside, reach, heading, spanOf, lookDown, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roundsFor, wallBoxes, BARREL_R,
+  wallEnds, visibleFrom, keepInside, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roundsFor, wallBoxes, BARREL_R,
 } from './rules.js';
-import { STARTS, START, GAIN, SCREEN, floorText, tooClose, roomMap, dimensions, dimsRoom } from './room.js';
+import { STARTS, START, GAIN, floorText, tooClose, roomMap, dimensions, dimsRoom } from './room.js';
 import { Tracker, makeHome, moveHome, HANDS_MOVED } from './track.js';
+import { View } from './view.js';
 import * as moveTest from './movetest.js';
 import { unlock, runDrill, now, voice } from '../timer.js';
 
@@ -18,13 +19,8 @@ const MAX_RUNS = 50;        // kept for each stage
 const AFTER_PAR = 2;        // seconds a run keeps recording past the par
 const WALK_SECONDS = 300;
 const WALK_SPEED = 9;       // stage feet a second with the arrow keys
-const LOOK_MS = 250;        // how quickly the view turns and tilts
-const LOOK_SPEED = 0.35;    // radians a second with R and F, and twice that with Q and E
 const NEAR_HOME = 2.5;      // real feet from it that mean the camera or the spot has moved a bit
 const STILL = 0.25;         // real feet you can sway and still be standing still
-const TURN_SPEED = 0.6;      // radians a second, the fastest the view turns by itself
-const TURN_FADES = 6;       // stage feet you walk for most of your own turning to fade
-const LOOK_PAST = 0.17;     // radians past the last target you can turn
 const HOME_FEET = 0.6;      // real feet from your start spot that count as on it
 
 const SETUP = {
@@ -283,9 +279,7 @@ async function openStage(stage, test = null) {
   let testing = null, found = null; // the movement test: under way, and what it worked out
   let run = null, lastRun = null, peek = null, walkEnds = cfg.limit && !test ? performance.now() + WALK_SECONDS * 1000 : 0;
   let feet = { ...stage.start }, moved = { x: 0, z: 0 }, drag = -1;
-  let down = 0, tilt = 0;   // looking down: where the view is now, and what R and F added
-  let ahead = null, turned = 0; // looking sideways: toward the targets, and what your gun, Q and E added
-  let before = stage.start; // where you were at the last picture
+  const view = new View(stage);
   const keys = new Set();
   const say = text => { const m = q('.st-msg'); if (m.textContent !== text) m.textContent = text; };
   const talk = text => (app.talk() ? voice.say(text) : Promise.resolve());
@@ -345,23 +339,10 @@ async function openStage(stage, test = null) {
       else if (q('.st-msg').textContent.startsWith('The camera can\'t see')) say('');
     }
     if (!sheet.hidden) return;
-    const size = { ...SCREEN, side: tracker?.ready ? tracker.at.side : 0 };
-    tilt = Math.max(-0.4, Math.min(0.6, tilt + (keys.has('f') - keys.has('r')) * LOOK_SPEED * dt));
-    const view = reach(size, innerWidth / innerHeight), ease = 1 - Math.exp(-dt * 1000 / LOOK_MS);
-    // It holds until something you can shoot from here is off screen, and then turns just enough,
-    // gently. Pointing your gun past the edge of the screen, or Q and E, turns it farther, but never
-    // far past the last target on that side.
-    const to = heading(stage, feet, view, ahead ?? undefined), span = spanOf(feet, stage.targets.filter(o => o.z > feet.z)) ?? { lo: to, hi: to };
-    ahead = ahead == null ? to : ahead + Math.max(-TURN_SPEED * dt, Math.min(TURN_SPEED * dt, (to - ahead) * ease));
-    const lo = Math.min(ahead, span.lo) - LOOK_PAST, hi = Math.max(ahead, span.hi) + LOOK_PAST;
-    // What you turned to is behind you once you walk on, so walking brings the view back.
-    if (tracker?.ready) turned *= Math.exp(-Math.hypot(feet.x - before.x, feet.z - before.z) / TURN_FADES);
-    before = feet;
-    const by = (keys.has('e') - keys.has('q')) * 2 * LOOK_SPEED + (tracker?.ready ? tracker.turning : 0);
-    turned = Math.max(lo - ahead, Math.min(hi - ahead, turned + by * dt));
-    const turn = ahead + turned;
-    const want = Math.max(-0.15, Math.min(0.8, lookDown(stage, feet, view, turn) + tilt));
-    down += (want - down) * ease;
+    const { size, turn, down } = view.step(dt, feet, {
+      tracker: tracker?.ready ? tracker : null, aspect: innerWidth / innerHeight,
+      look: keys.has('e') - keys.has('q'), tip: keys.has('f') - keys.has('r'),
+    });
     scene.draw(feet, size, t / 1000, turn, down);
   }
 
@@ -526,7 +507,7 @@ async function openStage(stage, test = null) {
   }
   async function goHome() {
     peek = null;
-    tilt = turned = 0;
+    view.straighten();
     moved = { x: 0, z: 0 };
     if (!tracker?.on) return say('Back at the start.');
     busy = true;
@@ -551,7 +532,7 @@ async function openStage(stage, test = null) {
     const readings = [], marks = [], was = tracker.tuning;
     found = null;
     mode = 'run';
-    tilt = turned = 0;
+    view.straighten();
     moved = { x: 0, z: 0 };
     showSheet(null);
     showBar();
@@ -721,7 +702,7 @@ async function openStage(stage, test = null) {
     if (app.talk()) voice.prime(); // inside the tap, before any await
     mode = 'run';
     walkEnds = 0;
-    tilt = turned = 0;
+    view.straighten();
     peek = null;
     moved = { x: 0, z: 0 };
     showSheet(null);

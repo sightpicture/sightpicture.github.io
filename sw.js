@@ -11,7 +11,7 @@
 //
 // This worker sits at the site root, but it only handles this app's own files.
 // Anything else on sightpicture.github.io goes straight to the network.
-const VERSION = 'dryfire-v27';
+const VERSION = 'dryfire-v28';
 const PREFIX = 'dryfire-';
 const FILES = [
   './',
@@ -32,6 +32,7 @@ const FILES = [
   'js/stages/builder.js',
   'js/stages/scene.js',
   'js/stages/track.js',
+  'js/stages/view.js',
   'js/stages/movetest.js',
   'DRILLS.md',
   'assets/wall.png',
