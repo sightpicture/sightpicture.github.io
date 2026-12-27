@@ -142,9 +142,11 @@ export function finished(run, move, [, seconds], start, now) {
   const was = { side: from('side'), forward: from('forward'), gun: from('gun') }, off = (k, far) => was[k] != null && looks.filter(o => Number.isFinite(o[k]) && Math.abs(o[k] - was[k]) > far).length >= ENOUGH;
   const moved = off('side', 0.35) || off('forward', 0.6) || off('gun', 4 * DEGREE) || looks.some(o => o.up !== looks[0].up);
   if (!moved) return gone >= seconds + LATER;
-  const held = move.kind === 'swing' ? 1.6 : 1.1, last = looks.filter(o => o.t > now - held), guns = last.map(o => o.gun).filter(Number.isFinite);
+  const held = move.kind === 'swing' ? 2 : 1.1, last = looks.filter(o => o.t > now - held), guns = last.map(o => o.gun).filter(Number.isFinite);
   const still = last.length >= ENOUGH && last[0].t < now - held + 0.4 && span(last.map(o => o.side)) < 0.25 && span(last.map(o => o.forward)) < 0.5 && span(guns) < 6 * DEGREE;
-  return still || gone >= seconds + LONGEST;
+  // The view has to have caught up too, unless it's a swing, which keeps it turning.
+  const view = during(run.frames, cue, now - 0.6), caught = move.kind === 'swing' || span(view.map(o => o.side)) < 0.15 && span(view.map(o => o.forward)) < 0.25;
+  return still && caught || gone >= seconds + LONGEST;
 }
 
 // ---------- one run ----------
@@ -255,8 +257,8 @@ function checkStep(run, [out, back], ways, { least = MOVED, shows = null, before
     const read = farthest(guns(run, out), Math.sign(turned));
     why.push(`The view turned ${deg(turned)} ${side(turned)} by itself${read == null ? '' : `, because your gun read ${deg(read)} ${side(turned)}`}.`);
   }
-  const legs = sorted(seenIn(run, out).map(o => o.legs).filter(Number.isFinite));
-  if (why.length && legs.length && legs[Math.floor(legs.length * 0.2)] < 0.85) why.push('Something hid your legs there, which throws off how far away you read. Check for furniture between you and the camera.');
+  const legsIn = m => sorted(seenIn(run, m).map(o => o.legs).filter(Number.isFinite)), legs = legsIn(out), usual = middle(legsIn(back));
+  if (why.length && legs.length && legs[Math.floor(legs.length * 0.2)] < Math.min(0.85, usual - 0.1)) why.push('Something hid your legs there, which throws off how far away you read. Check for furniture between you and the camera.');
   if (shows) {
     const at = f => ({ x: PLACE.start.x + f.side * GAIN, z: PLACE.start.z + f.forward * GAIN }), t = target(shows);
     const f = during(run.frames, out), saw = f.some(o => canSee(PLACE, at(o), t));

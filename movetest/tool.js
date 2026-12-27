@@ -215,7 +215,7 @@ addEventListener('blur', () => keys.clear());
 function useSaved() {
   tracker.tuning = course.cleanTuning(load('tuning')[slot()]);
   const home = load('homes')[slot()];
-  if (home?.near > 0) tracker.useHome(home, options.start); else tracker.forget();
+  if (home?.near > 0 && Number.isFinite(home.head)) tracker.useHome(home, options.start); else tracker.forget();
 }
 async function toggleCamera() {
   if (tracker?.on) { tracker.stop(); video.hidden = true; setOption({ camera: false }); say('Camera off. The arrow keys, Q and E still move you.'); return showBar(); }

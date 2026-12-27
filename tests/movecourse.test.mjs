@@ -133,7 +133,7 @@ test('a cue waits for someone slow, then moves on once they hold still', () => {
   for (const late of [0.7, 1.4, 2.2]) {
     const s = done(step, late, { side: -2 }), g = done(swing, late, { gun: -20 * D });
     assert.ok(s > late + 1.3 && s < late + 2.3, `step ${late}: ${s}`);
-    assert.ok(g > late + 1.8 && g < late + 2.8, `swing ${late}: ${g}`);
+    assert.ok(g > late + 2.1 && g < late + 3.2, `swing ${late}: ${g}`);
   }
   const never = done(step, 99, {});
   assert.ok(never > 4.4 && never < 4.6, `${never}`);
