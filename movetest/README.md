@@ -6,7 +6,9 @@ A tool for working out how the stage view follows you. It runs on your own Windo
 To put it on your desktop, run this once in PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/sightpicture/sightpicture.github.io/refs/heads/claude/project-thread-mlsqur/movetest/install.ps1 | iex
+$f = "$env:TEMP\movement-test.ps1"
+Invoke-WebRequest -UseBasicParsing "https://api.github.com/repos/sightpicture/sightpicture.github.io/contents/movetest/install.ps1?ref=claude/project-thread-mlsqur" -Headers @{Accept="application/vnd.github.raw"} -OutFile $f
+powershell -ExecutionPolicy Bypass -File $f
 ```
 
 After that, double-click **Movement test** on the desktop. It gets the newest version of this branch and opens it
