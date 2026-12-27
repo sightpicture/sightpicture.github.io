@@ -1,7 +1,7 @@
 // Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CUES, SECONDS, TAPE, PLACE, measure, tune, changes, rows, cleanTuning } from '../js/stages/movetest.js';
+import { CUES, learnScreen, SECONDS, TAPE, PLACE, measure, tune, changes, rows, cleanTuning } from '../js/stages/movetest.js';
 import { STANDARD } from '../js/stages/track.js';
 import { visibleFrom } from '../js/stages/rules.js';
 
@@ -10,15 +10,16 @@ function noise(seed = 7) {
   const next = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   return size => size * Math.sqrt(-2 * Math.log(next())) * Math.cos(2 * Math.PI * next());
 }
-const WHERE = { up: { forward: TAPE }, right: { side: 2 }, left: { side: -2 }, leanRight: { side: 0.8 }, leanLeft: { side: -0.8 }, aimRight: { aim: 1 }, aimLeft: { aim: -1 }, swingRight: { gun: 35 * D }, swingLeft: { gun: -35 * D } };
+const WHERE = { up: { forward: TAPE }, right: { side: 2 }, left: { side: -2 }, leanRight: { side: 0.8 }, leanLeft: { side: -0.8 }, aimRight: { aim: 1 }, aimLeft: { aim: -1 }, swingRight: { swing: 1 }, swingLeft: { swing: -1 } };
 // Someone following the cues 0.6 seconds after each, seen 25 times a second. reads: how much of a
 // step forward the camera sees. skip: cues they miss. hide: cues they're out of the picture for.
-// screen: feet from the middle of theirs to its edge. reach: how much of an angle the camera sees.
-function person({ reads = 1, shake = 1, screen = 1, reach = 1, skip = [], hide = [], seed } = {}) {
+// swing: degrees they swing right and left. screen: feet from the middle of theirs to its edge. reach: how much of an angle the camera sees.
+function person({ reads = 1, shake = 1, screen = 1, reach = 1, swing = [35, 35], skip = [], hide = [], seed } = {}) {
   const n = noise(seed), readings = [], marks = [];
   let start = 100, was = {};
   for (const c of CUES) {
     const to = skip.includes(c.id) ? was : { ...WHERE[c.id] };
+    if (to.swing) to.gun = to.swing * swing[to.swing > 0 ? 0 : 1] * D;
     if (to.aim) to.gun = Math.atan(to.aim * screen / 10);
     marks.push({ id: c.id, start, end: start + c.seconds });
     for (let t = 0; t < c.seconds; t += 0.04) {
@@ -89,6 +90,18 @@ test('it learns where your screen ends, so a small one needs a smaller swing', (
     assert.ok(after.swingRight.view > 30 * D && after.swingLeft.view > 30 * D);
     if (screen === 1) assert.ok(after.swingRight.view > before.swingRight.view);
   }
+});
+test('a swing of 15 degrees past a 27-inch screen turns the view, and evenly to both sides', () => {
+  // How far a real person swung: 15 degrees right and 19 left.
+  const p = person({ screen: 1, swing: [15, 19] }), { after } = tune(...p);
+  assert.ok(measure(...p, STANDARD).swingRight.view < 5 * D, 'it takes the test to learn the screen');
+  for (const way of ['swingRight', 'swingLeft']) assert.ok(after[way].view > 60 * D && after[way].view < 160 * D, `${way} ${after[way].view / D}`);
+  assert.ok(after.aimRight.view < 3 * D && after.aimLeft.view < 3 * D);
+});
+test('the screen is known before the swings, from the aiming alone', () => {
+  const [readings, marks, distance] = person({ screen: 1 }), done = marks.findIndex(m => m.id === 'swingRight');
+  const { right, left } = learnScreen(readings.filter(r => r.t < marks[done].start), marks.slice(0, done), distance, STANDARD);
+  assert.ok(Math.abs(right - 1) < 0.4 && Math.abs(left - 1) < 0.4);
 });
 test('a swing that goes no farther than the edge teaches it nothing', () => {
   assert.deepEqual(tune(...person({ skip: ['swingRight', 'swingLeft'] })).tuning.screen, STANDARD.screen);

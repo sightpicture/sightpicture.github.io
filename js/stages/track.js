@@ -131,8 +131,9 @@ const FOLLOW = { side: { still: 0.8, quick: 5, notice: 0.35, watch: 4 }, forward
 // What the movement test (movetest.js) can change to suit you. forward: how much of each foot of
 // distance the camera reads counts. follow: how closely the view follows. slack: how much sway it
 // ignores, in feet. screen: how far right and left of the middle your screen ends, in feet, as your
-// gun reads it. Until the test measures yours, it's a 65-inch TV.
-export const STANDARD = { forward: 1, follow: { side: 1, forward: 1 }, slack: SLACK, screen: { right: 2.4, left: 2.4 } };
+// gun reads it. Until the test measures yours, it's a 65-inch TV. rate: how fast the view turns for
+// each radian you point past that, in radians a second.
+export const STANDARD = { forward: 1, follow: { side: 1, forward: 1 }, slack: SLACK, screen: { right: 2.4, left: 2.4 }, rate: { right: 4, left: 4 } };
 
 const share = (hz, dt) => 1 - Math.exp(-2 * Math.PI * hz * dt);
 const apart = (a, b) => Math.hypot(a.side - b.side, a.forward - b.forward);
@@ -201,10 +202,9 @@ export class Steady {
 // Pointing your gun past the edge of the screen turns the view that way, faster the farther past
 // it you point. Aim back at the screen and the view stays where it is, so you can shoot what you
 // turned to. Pointing straight ahead when you're off to one side never counts. All in radians.
-const MARGIN = 4 * Math.PI / 180;  // past the edge before it counts, so aiming at the edge doesn't
+export const MARGIN = 4 * Math.PI / 180;  // past the edge before it counts, so aiming at the edge doesn't
 const EDGE = 30 * Math.PI / 180;   // up close the edges are far apart. Past this it counts anyway
 const ASKEW = 0.3;                 // seen from off to one side, pointing reads this share of the angle too far
-const RATE = 3;                    // radians a second for each radian past the edge
 const FASTEST = 60 * Math.PI / 180;
 
 // Where the edges of the screen are from where you stand: {right, left}, with left negative.
@@ -237,7 +237,7 @@ export class Pointing {
     this.soft = this.soft == null ? middle : this.soft + (middle - this.soft) * share(2.5, dt);
     const { right, left } = edges(at, distance, this.tuning.screen);
     const past = Math.max(0, this.soft - right - MARGIN) + Math.min(0, this.soft - left + MARGIN);
-    this.goal = Math.max(-FASTEST, Math.min(FASTEST, past * RATE));
+    this.goal = Math.max(-FASTEST, Math.min(FASTEST, past * this.tuning.rate[past > 0 ? 'right' : 'left']));
   }
   step(dt) {
     this.age += dt;

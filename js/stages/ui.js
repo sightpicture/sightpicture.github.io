@@ -548,7 +548,7 @@ async function openStage(stage, test = null) {
     if (!tracker?.on) return say('Turn on the camera first.');
     if (app.talk()) voice.prime(); // inside the tap, before any await
     const { signal } = testing = new AbortController(), cue = q('.st-cue');
-    const readings = [], marks = [];
+    const readings = [], marks = [], was = tracker.tuning;
     found = null;
     mode = 'run';
     tilt = turned = 0;
@@ -565,6 +565,11 @@ async function openStage(stage, test = null) {
       say('');
       tracker.onReading = r => readings.push(r);
       for (const [i, c] of test.CUES.entries()) {
+        // You've just shown it where your screen ends, so the swings that follow turn the view.
+        if (c.id === 'swingRight') {
+          const { right, left } = test.learnScreen(readings, marks, cfg.start, was);
+          tracker.tuning = { ...was, screen: { right: right ?? was.screen.right, left: left ?? was.screen.left } };
+        }
         cue.innerHTML = `${c.text}<small>${i + 1} of ${test.CUES.length}</small>`;
         talk(c.text);
         tracker.note(c.id);
@@ -573,13 +578,15 @@ async function openStage(stage, test = null) {
         marks.push({ id: c.id, start, end: performance.now() / 1000 });
       }
       talk('Done.');
+      tracker.tuning = was;
       showResults(readings, marks);
     } catch (e) {
       if (!open || signal.aborted) return;
       console.warn('Movement test:', e);
       endTest('The test stopped working. Press Start the test to try again.');
     } finally {
-      if (tracker) tracker.onReading = null;
+      tracker.onReading = null;
+      if (signal.aborted) tracker.tuning = was;
     }
   }
   function endTest(text) {
@@ -600,7 +607,7 @@ async function openStage(stage, test = null) {
     showSheet(`<div class="mt-results"><h2 class="title">How closely the view followed you</h2>
       <table><thead><tr><th scope="col">Move</th><th scope="col">You</th><th scope="col">The view${some ? ' now' : ''}</th>${some ? '<th scope="col">With the changes</th>' : ''}</tr></thead>
       <tbody>${rows.map(r => `<tr><th scope="row">${r.name}</th><td>${r.you}</td><td>${r.now}</td>${some ? `<td>${r.after}</td>` : ''}</tr>`).join('')}</tbody></table>
-      <p class="hint">Your step forward is checked against the tape. The other moves are what the camera read. Feet are real feet on your floor.</p></div>
+      <p class="hint">Your step forward is checked against the tape. The other moves are what the camera read. During your swings the view used the screen edges the test had just learned. Press Use this to keep them. Feet are real feet on your floor.</p></div>
       <div class="st-side">${wrongStep ? `<p class="st-warn">Your step forward read as ${wrongStep.toFixed(1)} feet instead of ${test.TAPE}. Check that the tape is ${test.TAPE} feet ahead of your start spot, that your start spot is ${cfg.start} feet from the screen, and that you step all the way to the tape. Then run the test again.</p>` : ''}
       ${unseen ? '<p class="st-warn">Some moves weren\'t seen clearly, so nothing was changed for those. You may have been out of the picture or late to a cue.</p>' : ''}
       ${some ? `<h3 class="group-name">What it would change</h3><ul class="prose">${changes.map(c => `<li>${c}</li>`).join('')}</ul>

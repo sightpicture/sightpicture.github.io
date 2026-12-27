@@ -3,7 +3,7 @@
 //
 // Every reading taken during the test is played back through the same code that moves the view,
 // so "now" and "with the changes" are worked out from the same movement.
-import { Steady, Pointing, STANDARD, follow } from './track.js';
+import { Steady, Pointing, STANDARD, MARGIN, follow } from './track.js';
 
 export const TAPE = 2; // real feet from your start spot to the tape in front of it
 const DEGREE = Math.PI / 180;
@@ -48,6 +48,8 @@ const FAR_OFF = 0.12;   // the same step reads about this much differently from 
 const CALM = { side: 0.05, forward: 0.12 }; // feet the view may wander while you stand still
 const AIMED = [1.5 * DEGREE, 30 * DEGREE]; // where the edge of a screen can be
 const SCREENS = [0.3, 5];   // feet from the middle of a screen to its edge
+const SWING_TURNS = 40 * DEGREE; // how fast the view should turn when you swing well past the edge, a second
+const RATES = [4, 9];               // never slower than the standard
 const TURNED = 5 * DEGREE;  // turning the view less than this doesn't count as turning it
 
 const middle = list => [...list].sort((a, b) => a - b)[list.length >> 1];
@@ -63,6 +65,7 @@ export function cleanTuning(saved) {
     follow: { side: is(saved?.follow?.side, 0.5, 2, 1), forward: is(saved?.follow?.forward, 0.5, 2, 1) },
     slack: { side: is(saved?.slack?.side, 0.02, 0.3, t.slack.side), forward: is(saved?.slack?.forward, 0.05, 0.5, t.slack.forward) },
     screen: { right: is(saved?.screen?.right, ...SCREENS, t.screen.right), left: is(saved?.screen?.left, ...SCREENS, t.screen.left) },
+    rate: { right: is(saved?.rate?.right, ...RATES, t.rate.right), left: is(saved?.rate?.left, ...RATES, t.rate.left) },
   };
 }
 
@@ -116,7 +119,7 @@ export function measure(readings, marks, distance, tuning) {
   function pointed(id, way) {
     const drawn = inside(view, at[id], at[id].start), gun = body[id]?.gun;
     if (gun == null || gun * way < AIMED[0]) return null;
-    return { you: gun * way, view: (drawn.at(-1).turned - drawn[0].turned) * way, from: body[id] };
+    return { you: gun * way, view: (drawn.at(-1).turned - drawn[0].turned) * way };
   }
   const calm = inside(view, at.still, at.still.start + 1); // how far the view wanders while you stand still
   return {
@@ -129,11 +132,25 @@ export function measure(readings, marks, distance, tuning) {
   };
 }
 
+// Where your screen ends, from where you aimed at its edges: {right, left} in feet from its middle,
+// or null for an edge that wasn't seen clearly. Works as soon as those cues are done.
+const WAYS = [['right', 'Right', 1], ['left', 'Left', -1]];
+export function learnScreen(readings, marks, distance, tuning) {
+  return Object.fromEntries(WAYS.map(([way, name, sign]) => {
+    const m = marks.find(o => o.id === `aim${name}`), seen = m ? readings.filter(o => o.t >= m.end - HOLD && o.t < m.end && Number.isFinite(o.gun)) : [];
+    if (seen.length < ENOUGH) return [way, null];
+    const at = k => middle(seen.map(o => o[k])), gun = at('gun') * sign;
+    if (gun < AIMED[0] || gun > AIMED[1]) return [way, null];
+    const edge = Math.tan(gun) * (distance - at('forward') * tuning.forward) + at('side') * sign;
+    return [way, Math.round(within(edge, ...SCREENS) * 10) / 10];
+  }));
+}
+
 // The tuning that suits this movement. Anything not seen clearly keeps its standard setting, and so
 // does anything already close enough.
 export function tune(readings, marks, distance) {
   const read = t => measure(readings, marks, distance, t), standard = read(STANDARD);
-  const tuning = { ...STANDARD, follow: { ...STANDARD.follow }, slack: { ...STANDARD.slack }, screen: { ...STANDARD.screen } };
+  const tuning = { ...STANDARD, follow: { ...STANDARD.follow }, slack: { ...STANDARD.slack }, screen: { ...STANDARD.screen }, rate: { ...STANDARD.rate } };
   // Distance is checked against the tape. Side to side has nothing to check it against.
   const fit = standard.forward ? TAPE / standard.forward.you : null, trusted = fit >= STEP_FIT[0] && fit <= STEP_FIT[1];
   if (trusted && Math.abs(fit - 1) > FAR_OFF) tuning.forward = Math.round(fit * 100) / 100;
@@ -153,12 +170,14 @@ export function tune(readings, marks, distance) {
     if (cost(usual) - cost(best) > 0.04) { tuning.follow[k] = best.t.follow[k]; tuning.slack[k] = best.t.slack[k]; }
   }
 
-  // Where you aim at the screen's edges is where the screen ends. A swing has to go well past it.
-  for (const [way, name] of [['right', 'Right'], ['left', 'Left']]) {
+  // A swing has to go well past where you aimed at the edge, or one of them was wrong. How far past
+  // sets the speed, since some people swing farther than others, and farther to one side.
+  const screen = learnScreen(readings, marks, distance, tuning);
+  for (const [way, name] of WAYS) {
     const aim = standard[`aim${name}`], swing = standard[`swing${name}`];
-    if (!aim || !swing || aim.you > AIMED[1] || swing.you < aim.you + TURNED) continue;
-    const { side, forward } = aim.from, edge = Math.tan(aim.you) * (distance - forward * tuning.forward) + (way === 'right' ? side : -side);
-    tuning.screen[way] = Math.round(within(edge, ...SCREENS) * 10) / 10;
+    if (!aim || !swing || screen[way] == null || swing.you < aim.you + TURNED) continue;
+    tuning.screen[way] = screen[way];
+    tuning.rate[way] = Math.round(within(SWING_TURNS / Math.max(0.01, swing.you - aim.you - MARGIN), ...RATES) * 10) / 10;
   }
   return { tuning, after: read(tuning), wrongStep: fit != null && !trusted ? standard.forward.you : null };
 }
@@ -174,6 +193,7 @@ export function changes(from, to) {
   for (const way of ['right', 'left']) {
     const by = to.screen[way] - from.screen[way];
     if (Math.abs(by) > 0.25) out.push(`The view starts turning ${way} ${by < 0 ? 'sooner' : 'later'}, just past where you aimed at the ${way} edge.`);
+    if (Math.abs(to.rate[way] / from.rate[way] - 1) > 0.15) out.push(`It turns ${way} ${to.rate[way] > from.rate[way] ? 'faster' : 'more slowly'}, to match how far you swing.`);
   }
   return out;
 }
