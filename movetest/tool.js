@@ -63,7 +63,7 @@ function buildRange() {
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(0, 0.03, -(FAR + NEAR) / 2);
   scene.scene.add(floor);
-  // A number over each target, turned the way it is.
+  // A number under each target, turned the way it is.
   for (const t of PLACE.targets) {
     const n = document.createElement('canvas'), h = n.getContext('2d');
     n.width = n.height = 128;
@@ -72,7 +72,8 @@ function buildRange() {
     const face = new T.CanvasTexture(n), size = t.id === '6' ? 2.1 : 1.5;
     face.colorSpace = T.SRGBColorSpace;
     const sign = new T.Mesh(new T.PlaneGeometry(size, size), new T.MeshBasicMaterial({ map: face, transparent: true }));
-    sign.position.set(t.x, 5.6 + size / 2, -t.z);
+    const turn = (t.turn || 0) * DEGREE; // in front of its stand, clear of the cue at the top
+    sign.position.set(t.x + Math.sin(turn) * 0.2, 1.7, -t.z + Math.cos(turn) * 0.2);
     sign.rotation.y = (t.turn || 0) * DEGREE;
     scene.scene.add(sign);
   }
