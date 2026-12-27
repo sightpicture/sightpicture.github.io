@@ -14,5 +14,6 @@ at http://localhost:8790. Logs go to `Movement test logs` in Documents. They hol
 
 - `course.js`: the test range, the moves, what counts as working, the reasons and the tuning. `tests/movecourse.test.mjs` covers it.
 - `tool.js`: the screen. Tracking (`track.js`), the view (`view.js`) and drawing (`scene.js`) are the stages' own, from `js/stages/`. Merge the stages' branch into this one to pick up changes to them.
+- `report.mjs`: prints a saved log and works its results out again: `node movetest/report.mjs log.json`.
 - `start.ps1`: gets the newest version and serves it. `Movement test.cmd` is the desktop icon.
 - To run this copy without downloading: `powershell -ExecutionPolicy Bypass -File movetest\start.ps1 -Root .`

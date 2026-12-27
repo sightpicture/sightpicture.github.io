@@ -12,7 +12,6 @@ import * as course from './course.js';
 const { PLACE, DEGREE } = course;
 const WALK_SPEED = 9;      // stage feet a second with the arrow keys
 const ROUNDS = 5;          // times "Try it" repeats a move
-const KEEP = 2;            // pictures drawn for each one kept in the log
 const q = s => document.querySelector(s), el = q('#stage'), video = q('video'), bar = q('.st-bar'), sheet = q('.st-sheet'), cue = q('.st-cue'), count = q('.st-count');
 const live = Object.fromEntries([...document.querySelectorAll('[data-live]')].map(n => [n.dataset.live, n]));
 
@@ -406,7 +405,7 @@ async function once(moves, was, signal, label) {
   const saved = await saveLog(moves.length === course.MOVES.length ? 'data' : moves.length > 2 ? 'test' : moves.at(-1).id, {
     results, suggested: lastFound, marks: mine.marks, aspect: r(mine.aspect),
     viewColumns: ['seconds', 'side', 'forward', 'view points, radians', 'gun turning it, radians a second'],
-    view: mine.frames.filter((f, i) => i % KEEP === 0).map(f => [f.t, f.side, f.forward, f.turn, f.rate].map(r)),
+    view: mine.frames.map(f => [f.t, f.side, f.forward, f.turn, f.rate].map(r)),
   });
   signal.throwIfAborted();
   return { results, saved };
