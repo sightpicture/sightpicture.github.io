@@ -56,6 +56,22 @@ export function howFar(p, world, aspect) {
 // How far your shoulders are turned to your right of facing the camera, in radians. world is
 // the tracker's 3D guess at your body: x to the picture's right, z away from the camera.
 export const shoulderTurn = world => Math.atan2(world[12].z - world[11].z, world[11].x - world[12].x);
+const FACING = 75 * Math.PI / 180; // turned farther than this, you aren't looking at the screen
+
+// Which way your gun points, in radians to your right of straight at the camera's wall, from how far
+// your hands are to one side of your shoulders. Shoulders alone read a turn too weakly: a real turn
+// to the right read as 8 degrees, less than a lean. Null when your hands can't be seen.
+const REACH = 0.52;        // from between your shoulders to your hands with the gun up, in meters
+export const GUN_UP = 0.6; // hands this high (see gunUp) are pointing it
+export function gunAngle(p, away, aspect) {
+  if (Math.min(p[15].visibility, p[16].visibility) < 0.5) return null;
+  const focal = aspect / 2 / Math.tan(VIEW / 2), across = (i, j) => ((p[i].x + p[j].x) / 2 - 0.5) * aspect / focal;
+  const shoulders = across(11, 12) * away, hands = across(15, 16);
+  // Your hands are nearer the camera than your shoulders, by more the straighter you point.
+  let angle = 0;
+  for (let i = 0; i < 5; i++) angle = Math.asin(Math.max(-0.97, Math.min(0.97, (shoulders - hands * (away - REACH * Math.cos(angle))) / REACH)));
+  return angle;
+}
 
 // Whether your gun is up: 0 with your hands at your hips, 1 with them near shoulder height.
 export function gunUp(p) {
@@ -66,18 +82,18 @@ export function gunUp(p) {
 
 // Your start spot holds two readings of you standing on it: with your gun up, which is how you're
 // seen most of the time, and with your hands down (low). Raising a gun changes your shape enough to
-// read as a step of half a foot and a turn of the shoulders, so you're compared with the reading
-// that matches your hands. {u, near, turn, hands, low: {u, near, turn, hands} or null}
+// read as a step of half a foot, so you're compared with the reading that matches your hands. gun is
+// which way it pointed at the middle of the screen. {u, near, hands, gun, low: {u, near, hands} or null}
 export function homeAt(home, hands) {
   const low = home.low;
   if (!low) return home;
   const up = Math.max(0, Math.min(1, (hands - low.hands) / (home.hands - low.hands))), mix = k => low[k] + (home[k] - low[k]) * up;
-  return { u: mix('u'), near: mix('near'), turn: mix('turn') };
+  return { u: mix('u'), near: mix('near') };
 }
 // The same start spot after the camera, or the spot, has moved a little: now is you standing on it.
 export function moveHome(home, now) {
-  const was = homeAt(home, now.hands), near = now.near / was.near, u = now.u - was.u, turn = now.turn - was.turn;
-  const moved = p => ({ ...p, u: p.u + u, near: p.near * near, turn: p.turn + turn });
+  const was = homeAt(home, now.hands), near = now.near / was.near, u = now.u - was.u;
+  const moved = p => ({ ...p, u: p.u + u, near: p.near * near });
   return { ...moved(home), low: home.low && moved(home.low) };
 }
 // One start spot from the two readings. low is dropped when your hands didn't move between them,
@@ -114,10 +130,9 @@ const FOLLOW = { side: { still: 0.8, quick: 5, notice: 0.35, watch: 4 }, forward
 
 // What the movement test (movetest.js) can change to suit you. forward: how much of each foot of
 // distance the camera reads counts. follow: how closely the view follows. slack: how much sway it
-// ignores, in feet. dead, gain: shoulder turning, below, with a gain for each side because the
-// camera can read turns to one side as bigger than to the other.
-const DEAD = 10 * Math.PI / 180, GAIN = 1.5;
-export const STANDARD = { forward: 1, follow: { side: 1, forward: 1 }, slack: SLACK, dead: DEAD, gain: { right: GAIN, left: GAIN } };
+// ignores, in feet. screen: how far right and left of the middle your screen ends, in feet, as your
+// gun reads it. Until the test measures yours, it's a 65-inch TV.
+export const STANDARD = { forward: 1, follow: { side: 1, forward: 1 }, slack: SLACK, screen: { right: 2.4, left: 2.4 } };
 
 const share = (hz, dt) => 1 - Math.exp(-2 * Math.PI * hz * dt);
 const apart = (a, b) => Math.hypot(a.side - b.side, a.forward - b.forward);
@@ -183,60 +198,61 @@ export class Steady {
   }
 }
 
-// Turning your upper body turns the view the same way. Small turns do nothing, so aiming around
-// the screen holds it still, and past that the view turns farther than you do, so you can keep
-// your eyes on the screen. All in radians.
-const MOST = 40 * Math.PI / 180;
-const FACING = 75 * Math.PI / 180; // turned farther than this, you aren't looking at the screen
-const BACK = 0.4;                  // seconds facing it again before the view follows you
-// Off to one side, you look turned to the camera even when you face straight ahead: by the angle
-// it sees you at, and the reading runs a bit high. Facing straight ahead, facing the screen and
-// anything in between all count as not turning.
-const SEEN = 1.6;
-const TURN_SLACK = 2.5 * Math.PI / 180;
+// Pointing your gun past the edge of the screen turns the view that way, faster the farther past
+// it you point. Aim back at the screen and the view stays where it is, so you can shoot what you
+// turned to. Pointing straight ahead when you're off to one side never counts. All in radians.
+const MARGIN = 4 * Math.PI / 180;  // past the edge before it counts, so aiming at the edge doesn't
+const EDGE = 30 * Math.PI / 180;   // up close the edges are far apart. Past this it counts anyway
+const ASKEW = 0.3;                 // seen from off to one side, pointing reads this share of the angle too far
+const RATE = 3;                    // radians a second for each radian past the edge
+const FASTEST = 60 * Math.PI / 180;
 
-export class Turning {
+// Where the edges of the screen are from where you stand: {right, left}, with left negative.
+export function edges(at, distance, screen) {
+  const away = Math.max(1, distance - at.forward), angle = feet => Math.max(0, Math.min(EDGE, Math.atan(feet / away)));
+  const askew = ASKEW * Math.atan(Math.abs(at.side) / away);
+  return { right: angle(screen.right - at.side) + askew, left: -angle(screen.left + at.side) - askew };
+}
+
+export class Pointing {
   constructor() { this.tuning = STANDARD; this.reset(); }
   reset() {
-    this.at = this.goal = 0;
+    this.at = this.goal = 0; // how fast the view turns, positive to the right
     this.recent = [];
-    this.soft = null;
-    this.speed = 0;
+    this.soft = null;        // where your gun points
     this.last = -Infinity;
-    this.away = -Infinity;
+    this.age = 0;            // seconds since the last reading
   }
-  // turn: how far your shoulders are turned from how they sat on your start spot.
-  // from: the angle the camera sees you at, positive when you're to the right.
-  read(turn, time, from = 0) {
+  // gun: where it points, from how it pointed on your start spot, or null when it isn't up.
+  // at: where you are, {side, forward}.
+  read(gun, time, at, distance) {
+    this.age = 0;
     const dt = Math.min(0.2, Math.max(0.005, time - this.last));
-    if (time - this.last > GAP) { this.recent = []; this.soft = null; }
+    if (gun == null || time - this.last > GAP) { this.recent = []; this.soft = null; this.goal = 0; }
     this.last = time;
-    if (Math.abs(turn) > FACING) this.away = time;
-    if (time - this.away < BACK) { this.goal = 0; this.recent = []; this.soft = null; return; }
-    const side = from * SEEN, own = turn - Math.max(Math.min(0, side), Math.min(Math.max(0, side), turn));
-    this.recent = [...this.recent, own].slice(-3);
+    if (gun == null) return;
+    this.recent = [...this.recent, gun].slice(-3);
     if (this.recent.length < 3) return;
     const middle = [...this.recent].sort((a, b) => a - b)[1];
-    this.soft ??= 0;
-    // As with your position: heavy smoothing for small wobbles, light once you really turn.
-    this.speed += ((middle - this.soft) * 5 - this.speed) * share(3, dt);
-    this.soft += (middle - this.soft) * share(0.8 + 5 * Math.max(0, Math.abs(this.speed) - 0.5), dt);
-    const past = Math.max(0, Math.abs(this.soft) - this.tuning.dead), want = Math.sign(this.soft) * Math.min(MOST, past * this.tuning.gain[this.soft > 0 ? 'right' : 'left']);
-    const off = want - this.goal;
-    if (!past) this.goal = 0;
-    else if (Math.abs(off) > TURN_SLACK) this.goal = want - Math.sign(off) * TURN_SLACK;
+    this.soft = this.soft == null ? middle : this.soft + (middle - this.soft) * share(2.5, dt);
+    const { right, left } = edges(at, distance, this.tuning.screen);
+    const past = Math.max(0, this.soft - right - MARGIN) + Math.min(0, this.soft - left + MARGIN);
+    this.goal = Math.max(-FASTEST, Math.min(FASTEST, past * RATE));
   }
   step(dt) {
+    this.age += dt;
+    if (this.age > GAP) this.goal = 0; // you've left the picture
     this.at += (this.goal - this.at) * (1 - Math.exp(-dt / 0.07));
+    if (Math.abs(this.at) < 0.001) this.at = 0;
     return this.at;
   }
 }
 
-// One reading, {side, forward, turn} as the camera gives it, into both.
-export function follow(steady, turning, raw, time, distance) {
+// One reading, {side, forward, gun} as the camera gives it, into both.
+export function follow(steady, pointing, raw, time, distance) {
   const forward = raw.forward * steady.tuning.forward;
   steady.read({ side: raw.side, forward }, time);
-  turning.read(raw.turn, time, Math.atan2(raw.side, distance - forward));
+  pointing.read(raw.gun, time, { side: raw.side, forward }, distance);
 }
 
 export class Tracker {
@@ -247,16 +263,16 @@ export class Tracker {
     this.reading = null;
     this.seenAt = 0;
     this.steady = new Steady();
-    this.turning = new Turning();
+    this.pointing = new Pointing();
     this.log = [];
   }
 
   get tuning() { return this.steady.tuning; }
-  set tuning(t) { this.steady.tuning = this.turning.tuning = t; }
+  set tuning(t) { this.steady.tuning = this.pointing.tuning = t; }
   get on() { return !!this.stream; }
   get at() { return this.steady.at; }
-  get turn() { return this.turning.at; }
-  step(dt) { if (this.home) { this.steady.step(dt); this.turning.step(dt); } }
+  get turning() { return this.pointing.at; } // radians a second
+  step(dt) { if (this.home) { this.steady.step(dt); this.pointing.step(dt); } }
   get ready() { return !!this.home; }
   get lost() { return this.on && performance.now() - this.seenAt > LOST_MS; }
 
@@ -285,7 +301,7 @@ export class Tracker {
     this.video.srcObject = null;
     this.home = this.reading = null;
     this.steady.reset();
-    this.turning.reset();
+    this.pointing.reset();
   }
 
   look(d, stream) {
@@ -303,18 +319,19 @@ export class Tracker {
         let raw = null;
         if (body) {
           body.turn = shoulderTurn(found.worldLandmarks[0]);
+          body.gun = Math.abs(body.turn) < FACING ? gunAngle(points, 1 / body.near, aspect) : null;
           body.hands = gunUp(points) ?? this.reading?.hands ?? 1; // hands out of sight: as they were
           this.reading = body;
           this.seenAt = now;
           const home = this.home && homeAt(this.home, body.hands);
           raw = home ? locate(home, body, this.distance, aspect) : null;
           if (raw) {
-            raw.turn = body.turn - home.turn;
-            follow(this.steady, this.turning, raw, now / 1000, this.distance);
+            raw.gun = body.hands > GUN_UP && body.gun != null ? body.gun - this.home.gun : null;
+            follow(this.steady, this.pointing, raw, now / 1000, this.distance);
             this.onReading?.({ t: now / 1000, took: took / 1000, ...raw });
           }
         }
-        this.record(now, took, points, raw, body?.turn, body?.hands);
+        this.record(now, took, points, raw, body);
       }
       next();
     };
@@ -323,11 +340,11 @@ export class Tracker {
 
   // Numbers for working out tracking problems: never a picture. Kept only until you close
   // the stage, unless you save it.
-  record(now, took, p, raw, turn = 0, hands = 0) {
+  record(now, took, p, raw, { turn = 0, hands = 0, gun = null } = {}) {
     const r = n => Math.round(n * 1000) / 1000;
     const { at, goal } = this.steady;
-    this.log.push([Math.round(now), Math.round(took), p ? [11, 12, 23, 24].flatMap(i => [r(p[i].x), r(p[i].y), r(p[i].visibility)]) : 0,
-      raw ? [r(raw.side), r(raw.forward)] : 0, [r(goal.side), r(goal.forward)], [r(at.side), r(at.forward)], r(turn), r(this.turning.at), r(hands)]);
+    this.log.push([Math.round(now), Math.round(took), p ? [11, 12, 23, 24, 15, 16].flatMap(i => [r(p[i].x), r(p[i].y), r(p[i].visibility)]) : 0,
+      raw ? [r(raw.side), r(raw.forward)] : 0, [r(goal.side), r(goal.forward)], [r(at.side), r(at.forward)], r(turn), r(this.pointing.at), r(hands), gun == null ? null : r(gun)]);
     if (this.log.length > LOG_ROWS) this.log.shift();
   }
   note(what) { this.log.push([Math.round(performance.now()), what]); }
@@ -335,7 +352,7 @@ export class Tracker {
     const v = this.video;
     return JSON.stringify({
       about: 'Dry Fire tracking log. Body point positions only, no pictures.',
-      columns: ['ms', 'ms to find you', 'shoulders and hips: x, y, sureness', 'raw feet: side, forward', 'steadied', 'shown', 'shoulders turned', 'view turned', 'gun up'],
+      columns: ['ms', 'ms to find you', 'shoulders, hips and hands: x, y, sureness', 'raw feet: side, forward', 'steadied', 'shown', 'shoulders turned', 'view turning', 'gun up', 'gun points'],
       ...extra, distance: this.distance, home: this.home, tuning: this.tuning, picture: [v.videoWidth, v.videoHeight], browser: navigator.userAgent, rows: this.log,
     });
   }
@@ -350,12 +367,12 @@ export class Tracker {
     this.home = home;
     this.distance = distance;
     this.steady.reset();
-    this.turning.reset();
+    this.pointing.reset();
   }
 
-  forget() { this.home = null; this.steady.reset(); this.turning.reset(); }
+  forget() { this.home = null; this.steady.reset(); this.pointing.reset(); }
 
-  // How you look standing on your start spot: {u, near, turn, hands}, or null if it couldn't see you.
+  // How you look standing on your start spot: {u, near, hands, gun}, or null if it couldn't see you.
   // With `still`, also null unless you stood still.
   async pose(still = false) {
     const got = [];
@@ -367,8 +384,8 @@ export class Tracker {
     const middle = key => got.map(g => g[key]).sort((a, b) => a - b)[got.length >> 1];
     const spread = key => Math.max(...got.map(g => g[key])) - Math.min(...got.map(g => g[key]));
     if (still && (spread('u') > 0.03 || spread('near') > 0.08 * middle('near') || spread('turn') > 0.12 || spread('hands') > 0.3)) return null;
-    // Some people stand a little sideways. More than that is a bad reading.
-    const turn = middle('turn');
-    return { u: middle('u'), near: middle('near'), turn: Math.abs(turn) < 0.45 ? turn : 0, hands: middle('hands') };
+    // Some people hold their gun a little to one side. More than that is a bad reading.
+    const guns = got.map(g => g.gun).filter(Number.isFinite).sort((a, b) => a - b), gun = guns[guns.length >> 1] ?? 0;
+    return { u: middle('u'), near: middle('near'), hands: middle('hands'), gun: Math.abs(gun) < 0.35 ? gun : 0 };
   }
 }

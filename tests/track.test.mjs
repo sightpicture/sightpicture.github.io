@@ -1,7 +1,7 @@
 // Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Steady, Turning, shoulderTurn, locate, readBody, gunUp, makeHome, moveHome, homeAt } from '../js/stages/track.js';
+import { Steady, Pointing, gunAngle, locate, readBody, gunUp, makeHome, moveHome, homeAt } from '../js/stages/track.js';
 
 // The same "random" numbers every time, spread like camera noise.
 function noise(seed = 7) {
@@ -62,26 +62,26 @@ test('the gun counts as up with hands near the shoulders, and not at the hips', 
   hidden[15].visibility = 0.1;
   assert.equal(gunUp(hidden), null);
 });
-test('raising or lowering your gun does not move or turn you', () => {
-  // Raising it reads as half a foot back and 8 degrees of turn.
-  const low = { u: 0.01, near: 0.29, turn: 0, hands: 0 }, up = { u: 0.02, near: 0.29 * 0.95, turn: 0.14, hands: 1 }, home = makeHome(low, up);
+test('raising or lowering your gun does not move you', () => {
+  // Raising it reads as half a foot back.
+  const low = { u: 0.01, near: 0.29, hands: 0 }, up = { u: 0.02, near: 0.29 * 0.95, hands: 1 }, home = makeHome(low, up);
   for (const now of [low, up]) {
     const from = homeAt(home, now.hands), at = locate(from, now, 10, 16 / 9);
-    assert.ok(Math.abs(at.forward) < 1e-9 && Math.abs(at.side) < 1e-9 && Math.abs(now.turn - from.turn) < 1e-9);
+    assert.ok(Math.abs(at.forward) < 1e-9 && Math.abs(at.side) < 1e-9);
   }
   // And a step reads the same either way.
   for (const now of [low, up]) assert.ok(Math.abs(locate(homeAt(home, now.hands), { ...now, near: now.near * 1.25 }, 10, 16 / 9).forward - 2) < 1e-9);
 });
 test('the hands-down reading is dropped if you moved, or your hands didn\'t', () => {
-  const low = { u: 0, near: 0.29, turn: 0, hands: 0 };
+  const low = { u: 0, near: 0.29, hands: 0 };
   assert.equal(makeHome(low, { ...low, near: 0.36, hands: 1 }).low, null);
   assert.equal(makeHome(low, { ...low, hands: 0.2 }).low, null);
   assert.deepEqual(makeHome(low, { ...low, hands: 1 }).low, low);
 });
 test('setting the spot again with your hands down also moves the gun-up reading', () => {
-  const home = makeHome({ u: 0, near: 0.3, turn: 0, hands: 0 }, { u: 0, near: 0.28, turn: 0.1, hands: 1 });
-  const moved = moveHome(home, { u: 0.05, near: 0.33, turn: 0.02, hands: 0 });
-  assert.ok(Math.abs(moved.near - 0.308) < 1e-9 && Math.abs(moved.u - 0.05) < 1e-9 && Math.abs(moved.turn - 0.12) < 1e-9);
+  const home = makeHome({ u: 0, near: 0.3, hands: 0 }, { u: 0, near: 0.28, hands: 1 });
+  const moved = moveHome(home, { u: 0.05, near: 0.33, hands: 0 });
+  assert.ok(Math.abs(moved.near - 0.308) < 1e-9 && Math.abs(moved.u - 0.05) < 1e-9);
   assert.ok(Math.abs(moved.low.near - 0.33) < 1e-9);
 });
 test('distance and side come from how near you are and where you look', () => {
@@ -114,40 +114,52 @@ test('a body partly out of the picture is not used, but a head out of it is fine
   assert.equal(readBody(p, aspect, world), null);
 });
 
-// Plays shoulder readings into Turning, 25 a second.
-function turnBy(where, seconds, shake = 0.05) {
-  const s = new Turning(), n = noise(3), out = [];
+// Plays where a gun points into Pointing, 25 readings a second. at(t) is where you stand.
+function point(where, seconds, { at = () => ({ side: 0, forward: 0 }), shake = 0.02, distance = 10 } = {}) {
+  const s = new Pointing(), n = noise(3), out = [];
+  let turned = 0;
   for (let i = 0; i < seconds * 50; i++) {
-    const t = i / 50;
-    if (i % 2 === 0) s.read(where(t) + n(shake), t);
-    out.push({ t, at: s.step(0.02) });
+    const t = i / 50, gun = where(t);
+    if (i % 2 === 0 && gun !== undefined) s.read(gun == null ? null : gun + n(shake), t, at(t), distance);
+    turned += s.step(0.02) * 0.02;
+    out.push({ t, at: s.at, turned });
   }
   return out;
 }
-test('turning to your right reads as positive', () => {
-  const world = [];
-  world[11] = { x: 0.17, z: -0.1 }; // the left shoulder swings toward the camera
-  world[12] = { x: -0.17, z: 0.1 };
-  assert.ok(Math.abs(shoulderTurn(world) - 0.53) < 0.01);
+const D = Math.PI / 180;
+test('where the gun points comes from the hands, to your right as positive, at any distance', () => {
+  const focal = 1 / Math.tan(34 * D), x = (across, away) => 0.5 + across / away * focal / 2; // meters to a place in the picture
+  for (const away of [1.8, 3, 4]) for (const side of [0, 0.6]) for (const turn of [-30, -10, 0, 10, 30]) {
+    const p = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 1 })), hands = side - 0.52 * Math.sin(turn * D);
+    p[11].x = p[12].x = x(side, away);
+    p[15].x = p[16].x = x(hands, away - 0.52 * Math.cos(turn * D));
+    assert.ok(Math.abs(gunAngle(p, away, 16 / 9) / D - turn) < 1.5, `${away} ${side} ${turn}: ${gunAngle(p, away, 16 / 9) / D}`);
+  }
 });
-test('standing square, the view does not turn at all', () => {
-  assert.ok(turnBy(() => 0, 20).every(o => o.at === 0));
+test('aiming anywhere on the screen leaves the view alone', () => {
+  assert.ok(point(t => 13 * D * Math.sin(t * 2), 20).every(o => o.at === 0));
 });
-test('turning your shoulders turns the view quickly, and back again', () => {
-  const out = turnBy(t => (t > 2 && t < 5 ? 0.5 : 0), 8);
-  assert.ok(out.find(o => o.at > 0.3).t < 2.4);
-  assert.ok(Math.max(...out.map(o => o.at)) < 0.8);
-  assert.ok(Math.abs(out.at(-1).at) < 0.02);
+test('pointing past the edge turns the view that way, and aiming back keeps it there', () => {
+  for (const way of [1, -1]) {
+    const out = point(t => (t > 2 && t < 4 ? 35 * D * way : 0), 8);
+    assert.ok(out.find(o => o.turned * way > 5 * D).t < 2.6, 'starts soon');
+    assert.ok(out.at(-1).turned * way > 40 * D && out.at(-1).turned * way < 125 * D, `${out.at(-1).turned / D}`);
+    assert.ok(Math.abs(out.at(-1).turned - out.find(o => o.t > 4.6).turned) < 1e-6, 'and stays');
+  }
 });
-test('a step to the side is not a turn, whether you face straight ahead or the screen', () => {
-  const s = new Turning(), n = noise(3), out = [];
-  // Two feet right at 10 feet: the camera sees you from 11 degrees, and reads up to 18.
-  for (let i = 0; i < 150; i++) { s.read((i < 75 ? 0.31 : 0) + n(0.04), i / 25, 0.197); out.push(s.step(0.04)); }
-  assert.ok(Math.max(...out.map(Math.abs)) < 0.06);
-  for (let i = 150; i < 200; i++) { s.read(0.31 + 0.5 + n(0.04), i / 25, 0.197); s.step(0.04); }
-  assert.ok(s.at > 0.4, 'turning there still works');
+test('from the side, neither straight ahead nor at the screen turns the view', () => {
+  for (const side of [3, -3]) for (const gun of [0, -Math.atan(side / 10)]) assert.ok(point(() => gun, 5, { at: () => ({ side, forward: 0 }) }).every(o => o.at === 0), `${side} ${gun / D}`);
 });
-test('starting with your back to the screen leaves the view alone', () => {
-  const out = turnBy(t => (t < 3 ? 3.0 : Math.max(0, 3 - (t - 3) * 6)), 6);
-  assert.ok(Math.max(...out.map(o => Math.abs(o.at))) < 0.1);
+test('a step to the side with the gun straight ahead does not turn the view, though it reads a little off', () => {
+  // The filmed person read 7 degrees at 2 feet to the side. The screen is a small one.
+  const s = new Pointing();
+  s.tuning = { ...s.tuning, screen: { right: 1, left: 1 } };
+  for (const way of [1, -1]) for (let i = 0; i < 50; i++) { s.read(7 * D * way, i / 25 + (way < 0 ? 10 : 0), { side: 2 * way, forward: 0 }, 10); assert.equal(s.step(0.04), 0); }
+});
+test('a lowered gun, or leaving the picture, stops the view turning', () => {
+  for (const gone of [null, undefined]) {
+    const out = point(t => (t < 2 ? 35 * D : gone), 5);
+    assert.equal(out.at(-1).at, 0);
+    assert.ok(out.at(-1).turned - out.find(o => o.t > 2).turned < 35 * D);
+  }
 });

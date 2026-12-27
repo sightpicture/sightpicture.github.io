@@ -3,7 +3,7 @@
 //
 // Every reading taken during the test is played back through the same code that moves the view,
 // so "now" and "with the changes" are worked out from the same movement.
-import { Steady, Turning, STANDARD, follow } from './track.js';
+import { Steady, Pointing, STANDARD, follow } from './track.js';
 
 export const TAPE = 2; // real feet from your start spot to the tape in front of it
 const DEGREE = Math.PI / 180;
@@ -18,7 +18,7 @@ export const PLACE = {
   ],
 };
 
-// People start moving a second or two after a cue, once they've heard it out. Turning takes longest.
+// People start moving a second or two after a cue, once they've heard it out. Swinging the gun takes longest.
 // Your gun is up from the start, as it is on a stage, until the last one.
 export const CUES = [
   { id: 'still', seconds: 3, text: 'Hold still, gun up' },
@@ -31,9 +31,11 @@ export const CUES = [
   { id: 'leanRight', seconds: 3, text: 'Lean right' },
   { id: 'leanLeft', seconds: 3, text: 'Lean left' },
   { id: 'middle3', seconds: 2.5, text: 'Stand up straight' },
-  { id: 'turnRight', seconds: 4.5, text: 'Turn your shoulders right' },
-  { id: 'turnLeft', seconds: 4.5, text: 'Turn your shoulders left' },
-  { id: 'lower', seconds: 4, text: 'Face the screen and lower your gun' },
+  { id: 'aimRight', seconds: 3.5, text: 'Aim at the right edge of the screen' },
+  { id: 'aimLeft', seconds: 3.5, text: 'Aim at the left edge of the screen' },
+  { id: 'swingRight', seconds: 4.5, text: 'Swing your gun right, well past the screen' },
+  { id: 'swingLeft', seconds: 4.5, text: 'Swing your gun left, well past the screen' },
+  { id: 'lower', seconds: 4, text: 'Aim at the screen, then lower your gun' },
 ];
 export const SECONDS = CUES.reduce((n, c) => n + c.seconds, 0);
 
@@ -44,8 +46,9 @@ const UNSETTLED = 0.7;  // real feet you can end up from where you began, and st
 const STEP_FIT = [0.7, 1.5]; // outside this the tape or the start spot is wrong, not the camera
 const FAR_OFF = 0.12;   // the same step reads about this much differently from one time to the next
 const CALM = { side: 0.05, forward: 0.12 }; // feet the view may wander while you stand still
-const GAINS = [0.75, 2.5];
-const TURN_TO = 25 * DEGREE; // where a comfortable turn should bring the view
+const AIMED = [1.5 * DEGREE, 30 * DEGREE]; // where the edge of a screen can be
+const SCREENS = [0.3, 5];   // feet from the middle of a screen to its edge
+const TURNED = 5 * DEGREE;  // turning the view less than this doesn't count as turning it
 
 const middle = list => [...list].sort((a, b) => a - b)[list.length >> 1];
 const mean = (...n) => n.reduce((a, b) => a + b, 0) / n.length;
@@ -59,19 +62,20 @@ export function cleanTuning(saved) {
     forward: is(saved?.forward, ...STEP_FIT, t.forward),
     follow: { side: is(saved?.follow?.side, 0.5, 2, 1), forward: is(saved?.follow?.forward, 0.5, 2, 1) },
     slack: { side: is(saved?.slack?.side, 0.02, 0.3, t.slack.side), forward: is(saved?.slack?.forward, 0.05, 0.5, t.slack.forward) },
-    dead: is(saved?.dead, 5 * DEGREE, 20 * DEGREE, t.dead), gain: { right: is(saved?.gain?.right, ...GAINS, t.gain.right), left: is(saved?.gain?.left, ...GAINS, t.gain.left) },
+    screen: { right: is(saved?.screen?.right, ...SCREENS, t.screen.right), left: is(saved?.screen?.left, ...SCREENS, t.screen.left) },
   };
 }
 
 // What the view would have done with this tuning, 60 times a second.
-// readings: {t, took, side, forward, turn}, with times in seconds and took the time to find you.
+// readings: {t, took, side, forward, gun}, with times in seconds and took the time to find you.
 export function replay(readings, tuning, distance, end) {
-  const steady = new Steady(), turning = new Turning(), out = [];
-  steady.tuning = turning.tuning = tuning;
-  let i = 0;
+  const steady = new Steady(), pointing = new Pointing(), out = [];
+  steady.tuning = pointing.tuning = tuning;
+  let i = 0, turned = 0; // radians the view has been turned by then
   for (let t = readings[0]?.t ?? end; t < end; t += 1 / 60) {
-    for (; i < readings.length && readings[i].t + readings[i].took <= t; i++) follow(steady, turning, readings[i], readings[i].t, distance);
-    out.push({ t, ...steady.step(1 / 60), turn: turning.step(1 / 60), soft: turning.soft });
+    for (; i < readings.length && readings[i].t + readings[i].took <= t; i++) follow(steady, pointing, readings[i], readings[i].t, distance);
+    turned += pointing.step(1 / 60) / 60;
+    out.push({ t, ...steady.step(1 / 60), turned });
   }
   return out;
 }
@@ -90,8 +94,9 @@ export function measure(readings, marks, distance, tuning) {
   const body = {}, shown = {};
   for (const m of marks) {
     const seen = inside(readings, m), drawn = inside(view, m);
-    body[m.id] = seen.length < ENOUGH ? null : { side: middle(seen.map(o => o.side)), forward: middle(seen.map(o => o.forward)) };
-    shown[m.id] = !drawn.length ? null : { side: middle(drawn.map(o => o.side)), forward: middle(drawn.map(o => o.forward)), turn: middle(drawn.map(o => o.turn)), soft: middle(drawn.map(o => o.soft ?? 0)) };
+    const guns = seen.map(o => o.gun).filter(Number.isFinite);
+    body[m.id] = seen.length < ENOUGH ? null : { gun: guns.length < ENOUGH ? null : middle(guns), side: middle(seen.map(o => o.side)), forward: middle(seen.map(o => o.forward)) };
+    shown[m.id] = !drawn.length ? null : { side: middle(drawn.map(o => o.side)), forward: middle(drawn.map(o => o.forward)) };
   }
   // The same smoothing the view starts with, so one bad reading isn't taken for a step.
   const clear = readings.map((o, i) => ({ t: o.t, ...Object.fromEntries(['side', 'forward'].map(k => [k, middle(readings.slice(Math.max(0, i - 1), i + 2).map(r => r[k]))])) }));
@@ -107,17 +112,20 @@ export function measure(readings, marks, distance, tuning) {
     if (by(body) < MOVED || Math.abs(body[before][key] - body[after][key]) > UNSETTLED) return null;
     return { you: by(body), view: by(shown), behind: behind(key, before, out) };
   }
-  const turned = (id, way) => (body[id] && shown[id].soft * way > 5 * DEGREE ? { you: shown[id].soft * way, view: shown[id].turn * way } : null);
+  // Where your gun pointed, and how far the view turned meanwhile. Null if it pointed the wrong way.
+  function pointed(id, way) {
+    const drawn = inside(view, at[id], at[id].start), gun = body[id]?.gun;
+    if (gun == null || gun * way < AIMED[0]) return null;
+    return { you: gun * way, view: (drawn.at(-1).turned - drawn[0].turned) * way, from: body[id] };
+  }
   const calm = inside(view, at.still, at.still.start + 1); // how far the view wanders while you stand still
-  const steps = view.filter(o => o.t < at.turnRight.start && o.soft != null).map(o => Math.abs(o.soft)).sort((a, b) => a - b);
   return {
     still: body.still ? Object.fromEntries(['side', 'forward'].map(k => [k, span(calm.map(o => o[k]))])) : null,
     lower: body.still && body.lower ? { view: Math.hypot(shown.lower.side - shown.still.side, shown.lower.forward - shown.still.forward) } : null,
     forward: move('forward', 'still', 'up', 'back', 1),
     right: move('side', 'back', 'right', 'middle1', 1), left: move('side', 'middle1', 'left', 'middle2', -1),
     leanRight: move('side', 'middle2', 'leanRight', 'middle3', 1), leanLeft: move('side', 'middle2', 'leanLeft', 'middle3', -1),
-    turnRight: turned('turnRight', 1), turnLeft: turned('turnLeft', -1),
-    unturned: steps[Math.floor(steps.length * 0.98)] ?? null, // the most your shoulders read as turned while you only stepped and leaned
+    aimRight: pointed('aimRight', 1), aimLeft: pointed('aimLeft', -1), swingRight: pointed('swingRight', 1), swingLeft: pointed('swingLeft', -1),
   };
 }
 
@@ -125,7 +133,7 @@ export function measure(readings, marks, distance, tuning) {
 // does anything already close enough.
 export function tune(readings, marks, distance) {
   const read = t => measure(readings, marks, distance, t), standard = read(STANDARD);
-  const tuning = { ...STANDARD, follow: { ...STANDARD.follow }, slack: { ...STANDARD.slack }, gain: { ...STANDARD.gain } };
+  const tuning = { ...STANDARD, follow: { ...STANDARD.follow }, slack: { ...STANDARD.slack }, screen: { ...STANDARD.screen } };
   // Distance is checked against the tape. Side to side has nothing to check it against.
   const fit = standard.forward ? TAPE / standard.forward.you : null, trusted = fit >= STEP_FIT[0] && fit <= STEP_FIT[1];
   if (trusted && Math.abs(fit - 1) > FAR_OFF) tuning.forward = Math.round(fit * 100) / 100;
@@ -145,17 +153,12 @@ export function tune(readings, marks, distance) {
     if (cost(usual) - cost(best) > 0.04) { tuning.follow[k] = best.t.follow[k]; tuning.slack[k] = best.t.slack[k]; }
   }
 
-  // Turning has to start past what stepping and leaning read as, and a comfortable turn should
-  // bring the view a good way round, to either side.
-  const turns = [['right', standard.turnRight], ['left', standard.turnLeft]];
-  if (turns.every(([, t]) => t)) {
-    const most = Math.min(14 * DEGREE, ...turns.map(([, t]) => t.you - 8 * DEGREE)); // leaves room for a small turn to count
-    const dead = Math.max(STANDARD.dead, Math.min(most, standard.unturned + 2 * DEGREE));
-    if (Math.abs(dead - STANDARD.dead) > 1.5 * DEGREE) tuning.dead = dead;
-    for (const [way, { you }] of turns) {
-      const gain = within(TURN_TO / Math.max(you - tuning.dead, 0.01), ...GAINS);
-      if (Math.abs(gain / STANDARD.gain[way] - 1) > 0.15) tuning.gain[way] = gain;
-    }
+  // Where you aim at the screen's edges is where the screen ends. A swing has to go well past it.
+  for (const [way, name] of [['right', 'Right'], ['left', 'Left']]) {
+    const aim = standard[`aim${name}`], swing = standard[`swing${name}`];
+    if (!aim || !swing || aim.you > AIMED[1] || swing.you < aim.you + TURNED) continue;
+    const { side, forward } = aim.from, edge = Math.tan(aim.you) * (distance - forward * tuning.forward) + (way === 'right' ? side : -side);
+    tuning.screen[way] = Math.round(within(edge, ...SCREENS) * 10) / 10;
   }
   return { tuning, after: read(tuning), wrongStep: fit != null && !trusted ? standard.forward.you : null };
 }
@@ -168,9 +171,9 @@ export function changes(from, to) {
     if (differ(from.follow[k], to.follow[k])) out.push(`The view follows you ${to.follow[k] > from.follow[k] ? 'faster' : 'more gently'} ${name}.`);
     if (differ(from.slack[k], to.slack[k])) out.push(`It ignores ${to.slack[k] > from.slack[k] ? 'more' : 'less'} sway ${name}.`);
   }
-  if (differ(from.dead, to.dead)) out.push(`Turning your shoulders starts to turn the view at ${Math.round(to.dead / DEGREE)}° instead of ${Math.round(from.dead / DEGREE)}°.`);
   for (const way of ['right', 'left']) {
-    if (differ(from.gain[way], to.gain[way])) out.push(`The view turns ${to.gain[way] > from.gain[way] ? 'farther' : 'less'} when you turn ${way}.`);
+    const by = to.screen[way] - from.screen[way];
+    if (Math.abs(by) > 0.25) out.push(`The view starts turning ${way} ${by < 0 ? 'sooner' : 'later'}, just past where you aimed at the ${way} edge.`);
   }
   return out;
 }
@@ -180,11 +183,12 @@ const FEET = [['forward', 'Step forward'], ['right', 'Step right'], ['left', 'St
 export function rows(now, after) {
   const feet = n => `${Math.max(0, n).toFixed(1)} ft`, degrees = n => `${Math.max(0, Math.round(n / DEGREE))}°`;
   const late = n => (n == null ? '' : `, ${n.toFixed(1)} s behind`), missed = { you: 'Not seen clearly', now: '', after: '' };
+  const turns = n => (n < TURNED / 5 ? 'Stays' : `Turns ${degrees(n)}`);
   const still = m => `Drifts ${feet(Math.hypot(m.side, m.forward))}`;
   return [
     { name: 'Stand still', ...(now.still && after.still ? { you: 'Still', now: still(now.still), after: still(after.still) } : missed) },
     ...FEET.map(([id, name]) => ({ name, ...(now[id] && after[id] ? { you: feet(id === 'forward' ? TAPE : now[id].you), now: feet(now[id].view) + late(now[id].behind), after: feet(after[id].view) + late(after[id].behind) } : missed) })),
-    ...[['turnRight', 'Turn right'], ['turnLeft', 'Turn left']].map(([id, name]) => ({ name, ...(now[id] && after[id] ? { you: degrees(now[id].you), now: degrees(now[id].view), after: degrees(after[id].view) } : missed) })),
+    ...[['aimRight', 'Aim at right edge'], ['aimLeft', 'Aim at left edge'], ['swingRight', 'Swing gun right'], ['swingLeft', 'Swing gun left']].map(([id, name]) => ({ name, ...(now[id] && after[id] ? { you: degrees(now[id].you), now: turns(now[id].view), after: turns(after[id].view) } : missed) })),
     { name: 'Lower your gun', ...(now.lower && after.lower ? { you: 'Still', now: `Moves ${feet(now.lower.view)}`, after: `Moves ${feet(after.lower.view)}` } : missed) },
   ];
 }

@@ -23,6 +23,7 @@ const LOOK_SPEED = 0.35;    // radians a second with R and F, and twice that wit
 const NEAR_HOME = 2.5;      // real feet from it that mean the camera or the spot has moved a bit
 const STILL = 0.25;         // real feet you can sway and still be standing still
 const TURN_SPEED = 0.6;      // radians a second, the fastest the view turns by itself
+const TURN_FADES = 6;       // stage feet you walk for most of your own turning to fade
 const LOOK_PAST = 0.17;     // radians past the last target you can turn
 const HOME_FEET = 0.6;      // real feet from your start spot that count as on it
 
@@ -60,9 +61,9 @@ const savedCamera = () => object(app.store.get('stage-camera', {}));
 const saveCamera = change => app.store.set('stage-camera', { ...savedCamera(), ...change });
 function savedHome(camera, start) {
   const { camera: from, low, ...home } = object(object(savedCamera().homes)[start]);
-  const good = p => ['u', 'near', 'turn', 'hands'].every(k => Number.isFinite(p?.[k])) && p.near > 0;
+  const good = p => ['u', 'near', 'hands'].every(k => Number.isFinite(p?.[k])) && p.near > 0;
   // Spots saved before they had a gun-up reading (hands) have to be set again.
-  return from === camera && good(home) ? { ...home, low: good(low) && home.hands > low.hands ? low : null } : null;
+  return from === camera && good(home) ? { ...home, gun: Number.isFinite(home.gun) ? home.gun : 0, low: good(low) && home.hands > low.hands ? low : null } : null;
 }
 // What the movement test worked out for you: {feet from the screen: {camera, ...tuning}}, see movetest.js.
 function savedTuning(camera, start) {
@@ -283,7 +284,8 @@ async function openStage(stage, test = null) {
   let run = null, lastRun = null, peek = null, walkEnds = cfg.limit && !test ? performance.now() + WALK_SECONDS * 1000 : 0;
   let feet = { ...stage.start }, moved = { x: 0, z: 0 }, drag = -1;
   let down = 0, tilt = 0;   // looking down: where the view is now, and what R and F added
-  let ahead = null, turned = 0; // looking sideways: toward the targets, and what Q and E added
+  let ahead = null, turned = 0; // looking sideways: toward the targets, and what your gun, Q and E added
+  let before = stage.start; // where you were at the last picture
   const keys = new Set();
   const say = text => { const m = q('.st-msg'); if (m.textContent !== text) m.textContent = text; };
   const talk = text => (app.talk() ? voice.say(text) : Promise.resolve());
@@ -346,17 +348,18 @@ async function openStage(stage, test = null) {
     const size = { ...SCREEN, side: tracker?.ready ? tracker.at.side : 0 };
     tilt = Math.max(-0.4, Math.min(0.6, tilt + (keys.has('f') - keys.has('r')) * LOOK_SPEED * dt));
     const view = reach(size, innerWidth / innerHeight), ease = 1 - Math.exp(-dt * 1000 / LOOK_MS);
-    // It holds until something you can shoot from here is off screen, and then turns just enough.
-    // Your own turning is added to that, but never far past
-    // the last target on that side. Your own turning is smoothed already, so it shows at once.
-    const body = tracker?.ready ? tracker.turn : 0;
+    // It holds until something you can shoot from here is off screen, and then turns just enough,
+    // gently. Pointing your gun past the edge of the screen, or Q and E, turns it farther, but never
+    // far past the last target on that side.
     const to = heading(stage, feet, view, ahead ?? undefined), span = spanOf(feet, stage.targets.filter(o => o.z > feet.z)) ?? { lo: to, hi: to };
-    // It pans gently by itself, and faster when you turn that way too.
-    const most = (TURN_SPEED + (ahead != null && body * (to - ahead) > 0 ? 3 * Math.abs(body) : 0)) * dt;
-    ahead = ahead == null ? to : ahead + Math.max(-most, Math.min(most, (to - ahead) * ease));
+    ahead = ahead == null ? to : ahead + Math.max(-TURN_SPEED * dt, Math.min(TURN_SPEED * dt, (to - ahead) * ease));
     const lo = Math.min(ahead, span.lo) - LOOK_PAST, hi = Math.max(ahead, span.hi) + LOOK_PAST;
-    turned = Math.max(lo - ahead, Math.min(hi - ahead, turned + (keys.has('e') - keys.has('q')) * 2 * LOOK_SPEED * dt));
-    const turn = Math.max(lo, Math.min(hi, ahead + body + turned));
+    // What you turned to is behind you once you walk on, so walking brings the view back.
+    if (tracker?.ready) turned *= Math.exp(-Math.hypot(feet.x - before.x, feet.z - before.z) / TURN_FADES);
+    before = feet;
+    const by = (keys.has('e') - keys.has('q')) * 2 * LOOK_SPEED + (tracker?.ready ? tracker.turning : 0);
+    turned = Math.max(lo - ahead, Math.min(hi - ahead, turned + by * dt));
+    const turn = ahead + turned;
     const want = Math.max(-0.15, Math.min(0.8, lookDown(stage, feet, view, turn) + tilt));
     down += (want - down) * ease;
     scene.draw(feet, size, t / 1000, turn, down);
@@ -511,8 +514,8 @@ async function openStage(stage, test = null) {
     talk('Hold still.');
     const low = await stillPose(8, signal);
     if (!open || !low) return false;
-    cue.textContent = 'Raise your gun and hold still';
-    talk('Raise your gun and hold still.');
+    cue.textContent = 'Aim at the middle of the screen';
+    talk('Aim at the middle of the screen and hold still.');
     await wait(1200, signal);
     // Someone whose gun was up already has nothing to raise.
     const up = open && await stillPose(7, signal, p => p.hands - low.hands > HANDS_MOVED || low.hands > 0.7);
