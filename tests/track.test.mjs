@@ -1,7 +1,7 @@
 // Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Steady, Pointing, Tracker, gunAngle, locate, readBody, gunUp, makeHome, moveHome, homeAt, Upright } from '../js/stages/track.js';
+import { Steady, Pointing, Tracker, gunAngle, locate, readBody, gunUp, makeHome, moveHome, homeAt, Upright, edgeFeet } from '../js/stages/track.js';
 
 // The same "random" numbers every time, spread like camera noise.
 function noise(seed = 7) {
@@ -135,6 +135,11 @@ test('where the gun points comes from the hands, to your right as positive, at a
     p[15].x = p[16].x = x(hands, away - 0.52 * Math.cos(turn * D));
     assert.ok(Math.abs(gunAngle(p, away, 16 / 9) / D - turn) < 1.5, `${away} ${side} ${turn}: ${gunAngle(p, away, 16 / 9) / D}`);
   }
+});
+test('an ultrawide monitor starts with its own edges, and a TV, a phone or an unknown screen with a TV\'s', () => {
+  assert.equal(edgeFeet({ width: 3440, height: 1440 }), 1.3);
+  assert.equal(edgeFeet({ width: 2293, height: 960 }), 1.3); // the same one at 150%
+  for (const s of [{ width: 1920, height: 1080 }, { width: 3840, height: 2160 }, { width: 932, height: 430 }, undefined]) assert.equal(edgeFeet(s), 2.4);
 });
 test('aiming anywhere on the screen leaves the view alone', () => {
   assert.ok(point(t => 13 * D * Math.sin(t * 2), 20).every(o => o.at === 0));

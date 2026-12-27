@@ -152,12 +152,18 @@ const AXES = ['side', 'forward'];
 // faster once you're moving. notice: the speed, in feet a second, that counts as moving.
 const FOLLOW = { side: { still: 0.8, quick: 5, notice: 0.35, watch: 4 }, forward: { still: 0.6, quick: 2.6, notice: 0.8, watch: 2.5 } };
 
+// Feet from the middle of a screen to its edge, before the test measures it. TVs aren't ultrawide, so
+// a screen that is gets a 34-inch monitor's, unless it's as small as a phone's. Any other gets a
+// 65-inch TV's: too narrow, and aiming at the edge of a TV would turn the view.
+export const edgeFeet = screen => (screen && screen.width >= 1700 && screen.width / screen.height > 2 ? 1.3 : 2.4);
+const EDGE_FEET = edgeFeet(globalThis.screen);
+
 // What the movement test (movetest.js) can change to suit you. forward: how much of each foot of
 // distance the camera reads counts. follow: how closely the view follows. slack: how much sway it
 // ignores, in feet. screen: how far right and left of the middle your screen ends, in feet, as your
-// gun reads it. Until the test measures yours, it's a 65-inch TV. rate: how fast the view turns for
+// gun reads it. Until the test measures yours, it's EDGE_FEET. rate: how fast the view turns for
 // each radian you point past that, in radians a second.
-export const STANDARD = { forward: 1, follow: { side: 1, forward: 1 }, slack: SLACK, screen: { right: 2.4, left: 2.4 }, rate: { right: 4, left: 4 } };
+export const STANDARD = { forward: 1, follow: { side: 1, forward: 1 }, slack: SLACK, screen: { right: EDGE_FEET, left: EDGE_FEET }, rate: { right: 4, left: 4 } };
 
 const share = (hz, dt) => 1 - Math.exp(-2 * Math.PI * hz * dt);
 const apart = (a, b) => Math.hypot(a.side - b.side, a.forward - b.forward);
