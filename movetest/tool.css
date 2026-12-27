@@ -1,11 +1,11 @@
 /* The local movement test. Colors, buttons and the full-screen stage come from style.css and stages.css. */
-.mv-live { position: absolute; left: 16px; top: 72px; width: min(27vw, 460px); padding: 10px 16px 12px; border-radius: 6px; background: rgba(30, 31, 34, .88); }
-.mv-row { display: grid; grid-template-columns: 4.2rem 1fr; align-items: baseline; margin: 0 0 4px; font: 700 clamp(1.1rem, 1.75vw, 2.1rem)/1.15 var(--display); min-height: 2.3em; }
+.mv-live { position: absolute; left: 0; right: 0; top: 0; display: grid; grid-template-columns: 1fr 1.15fr 1fr .9fr; gap: 4px 20px; padding: 8px 20px; background: rgba(30, 31, 34, .88); }
+.mv-row { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: baseline; margin: 0; font: 700 clamp(1.1rem, 1.9vw, 2.4rem)/1.15 var(--display); min-height: 2.3em; }
 .mv-row b { color: var(--muted); font-size: 1rem; }
-.mv-row.small { font-size: 1.05rem; min-height: 1.2em; }
+.mv-row.small { font-size: 1rem; }
 .mv-row .hot { color: var(--amber); }
 .mv-row .bad { color: var(--red-text); }
-.mv-floor { display: block; width: 100%; margin-top: 8px; background: var(--tape); border-radius: 6px; }
+.mv-floor { position: absolute; left: 16px; bottom: 122px; width: max(200px, 15vw); background: rgba(30, 31, 34, .92); border: 1px solid var(--edge); border-radius: 6px; }
 .mv-floor text { font: 700 .3px var(--body); fill: var(--muted); text-anchor: middle; }
 .mv-floor .grid { stroke: var(--line); stroke-width: .03; }
 .mv-floor .area { fill: none; stroke: var(--red); stroke-width: .06; }
@@ -18,8 +18,8 @@
 .mv-gun .needle { fill: #fff; }
 .mv-gun .edge { fill: var(--muted); }
 #stage video { bottom: 122px; }
-.st-cue { left: calc(min(27vw, 460px) + 32px); right: 16px; font-size: min(10vh, 5.4vw); }
-.st-msg { max-width: calc(100vw - 32px); }
+.st-cue { inset: calc(clamp(1.1rem, 1.9vw, 2.4rem) * 2.3 + 30px) 16px auto; font-size: min(10vh, 5.4vw); }
+.st-msg { top: calc(clamp(1.1rem, 1.9vw, 2.4rem) * 2.3 + 30px); max-width: calc(100vw - 32px); }
 .mv-tally { position: absolute; right: 232px; bottom: 122px; max-width: 34vw; display: grid; gap: 6px; justify-items: end; }
 .mv-tally p { margin: 0; padding: 6px 14px; border-radius: 6px; background: rgba(30, 31, 34, .88); font: 700 1.5rem/1.2 var(--display); }
 .good { color: #7FD69A; }

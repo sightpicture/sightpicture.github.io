@@ -118,7 +118,7 @@ function showLive(at, turn) {
   }
   const rate = ready ? tracker.turning : 0;
   put('view', `${deg(turn)} ${way(turn)}<br>${Math.abs(rate) > 0.02 ? `<span class="hot">turning ${way(rate)} ${deg(rate)}/s</span>` : 'holding'}`);
-  if (tracker?.on) put('camera', `${recent.length} a second, ${look ? Math.round(look.took * 1000) : '-'} ms each, sees you in ${recent.length ? Math.round(recent.filter(o => o.seen).length / recent.length * 100) : 0}%`);
+  if (tracker?.on) put('camera', `${recent.length} a second, ${look ? Math.round(look.took * 1000) : '-'} ms each<br>sees you in ${recent.length ? Math.round(recent.filter(o => o.seen).length / recent.length * 100) : 0}%`);
   // Along the bottom: where your gun points, and in yellow, where the view turns.
   const G = n => Math.max(-41, Math.min(41, n / DEGREE)).toFixed(1), S = stops ? { l: G(stops.left), r: G(stops.right) } : null;
   q('.mv-gun').innerHTML = S ? `<rect class="turns" x="-42" y="-6" width="${42 + +S.l}" height="11"/><rect class="turns" x="${S.r}" y="-6" width="${42 - S.r}" height="11"/><rect class="edge" x="-0.1" y="-6" width="0.2" height="11"/>${gun == null ? '' : `<rect class="needle" x="${G(gun) - 0.4}" y="-6" width="0.8" height="11"/>`}` : '';
