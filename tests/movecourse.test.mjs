@@ -136,8 +136,24 @@ test('a cue waits for someone slow, then moves on once they hold still', () => {
     assert.ok(g > late + 2.1 && g < late + 3.2, `swing ${late}: ${g}`);
   }
   const never = done(step, 99, {});
-  assert.ok(never > 4.4 && never < 4.6, `${never}`);
+  assert.ok(never > 6.4 && never < 6.6, `${never}`);
+  // Starting a step 4.5 s after a long instruction still counts for that cue, not the next one.
+  const walk = done(step, 4.5, { side: -2 });
+  assert.ok(walk > 5.5 && walk < 6.6, `${walk}`);
   assert.ok(Math.abs(done(STILL, 99, {}) - 3) < 0.1);
+});
+test('a move not done as asked is unclear, a view that didn\'t follow is a failure', () => {
+  const skipped = by(perform({ ids: ['right'], skip: ['right'] }), 'right'), run = perform({ ids: ['right'] });
+  assert.ok(!skipped.ok && skipped.unclear);
+  for (const f of run.frames) f.side *= 0.4;
+  const slow = by(run, 'right');
+  assert.ok(!slow.ok && !slow.unclear);
+});
+test('raising the gun is waited for', () => {
+  const gun = MOVES.find(m => m.id === 'gun'), looks = [], up = t => t > 4;
+  let t = 0;
+  for (; t < 12; t += 1 / 30) { looks.push({ t, seen: true, side: 0, forward: up(t) ? 0 : -0.8, gun: up(t) ? 0 : null, up: up(t) }); if (finished({ looks, frames: [] }, gun, gun.cues[1], 0, t)) break; }
+  assert.ok(t > 5 && t < 6, `${t}`);
 });
 test('legs hidden by furniture are named when a step goes wrong', () => {
   const run = perform({ ids: ['left'], reads: 1 }), out = run.marks.find(m => m.cue === 'out');

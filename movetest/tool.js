@@ -148,7 +148,8 @@ function showBar() {
 }
 function showSheet(html) { sheet.hidden = html == null; sheet.innerHTML = html ?? ''; bar.hidden = !sheet.hidden; }
 const failed = () => [...latest.values()].filter(r => !r.ok).map(r => r.id);
-const MARK = { true: '<span class="good">Worked</span>', false: '<span class="bad">Failed</span>' };
+const mark = r => (r.ok ? '<span class="good">Worked</span>' : r.unclear ? '<span class="unsure">Not counted</span>' : '<span class="bad">Failed</span>');
+const tone = r => (r.ok ? 'good' : r.unclear ? 'unsure' : 'bad');
 function showMoves(note = '') {
   const again = failed().filter(id => id !== 'still'), change = found ? course.changes(tracker.tuning, found.tuning) : [], base = course.changes(course.cleanTuning(null), tracker.tuning);
   const use = change.length > 0;
@@ -156,15 +157,15 @@ function showMoves(note = '') {
     <table><thead><tr><th scope="col">Move</th><th scope="col">Result</th><th scope="col">You</th><th scope="col">The view</th><th scope="col"></th></tr></thead><tbody>
     ${course.MOVES.filter(m => !m.more || latest.has(m.id)).map(m => {
       const r = latest.get(m.id);
-      return `<tr><th scope="row">${m.name}</th><td>${r ? MARK[r.ok] : ''}</td><td>${r ? esc(r.you) : ''}</td><td>${r ? `${esc(r.view)}${r.why.map(w => `<p class="bad">${esc(w)}</p>`).join('')}` : ''}</td>
-        <td>${m.id === 'still' ? '' : `<button type="button" class="small-btn" data-try="${m.id}">Try it</button>`}</td></tr>`;
+      return `<tr><th scope="row">${m.name}</th><td>${r ? mark(r) : ''}</td><td>${r ? esc(r.you) : ''}</td><td>${r ? `${esc(r.view)}${r.why.map(w => `<p class="${tone(r)}">${esc(w)}</p>`).join('')}` : ''}</td>
+        <td>${m.id === 'still' ? '' : `<button type="button" class="small-btn" data-try="${m.id}">Try it</button>${r && !r.ok ? ` <button type="button" class="small-btn" data-mistake="${m.id}">I did it wrong</button>` : ''}`}</td></tr>`;
     }).join('')}</tbody></table></div>
     <div class="st-side">${note ? `<p>${esc(note)}</p>` : ''}
     ${found?.wrongStep ? `<p class="st-warn">Your step to the tape read as ${found.wrongStep.toFixed(1)} feet instead of ${course.TAPE}. Check that the tape is ${course.TAPE} feet ahead of your start spot and your start spot is ${options.start} feet from the screen.</p>` : ''}
     ${use ? `<h3 class="group-name">What it would change</h3><ul class="prose">${change.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
     <div class="st-actions">
-      ${use ? `<button type="button" class="st-btn main" data-act="${again.length ? 'useAgain' : 'use'}">${again.length ? `Use this and retry ${again.length === 1 ? 'the failed move' : `${again.length} failed moves`}` : 'Use this'}</button>${again.length ? '<button type="button" class="st-btn" data-act="use">Use this</button>' : ''}<button type="button" class="st-btn" data-act="keep">Keep what I had</button>`
-      : again.length ? `<button type="button" class="st-btn main" data-act="again">Retry ${again.length === 1 ? 'the failed move' : `${again.length} failed moves`}</button>` : ''}
+      ${use ? `<button type="button" class="st-btn main" data-act="${again.length ? 'useAgain' : 'use'}">${again.length ? `Use this and retry ${again.length === 1 ? 'that move' : `those ${again.length} moves`}` : 'Use this'}</button>${again.length ? '<button type="button" class="st-btn" data-act="use">Use this</button>' : ''}<button type="button" class="st-btn" data-act="keep">Keep what I had</button>`
+      : again.length ? `<button type="button" class="st-btn main" data-act="again">Retry ${again.length === 1 ? 'that move' : `those ${again.length} moves`}</button>` : ''}
       <button type="button" class="st-btn" data-act="quick">Quick test</button><button type="button" class="st-btn" data-act="data">Data run</button><button type="button" class="st-btn" data-act="back">Back to the range</button></div>
     ${latest.size && tracker?.on ? '<label class="mv-felt">What felt wrong?<textarea rows="3" placeholder="Swinging left felt slow"></textarea></label><div class="st-actions"><button type="button" class="st-btn" data-act="felt">Save this with the log</button></div>' : ''}
     <p class="hint">Try it repeats one move up to ${ROUNDS} times and says each result out loud, so you can stay on your spot.</p>
@@ -196,10 +197,10 @@ const acts = {
   update: () => update(),
 };
 el.addEventListener('click', e => {
-  const b = e.target.closest('[data-act], [data-try]');
+  const b = e.target.closest('[data-act], [data-try], [data-mistake]');
   if (!b || b.disabled) return;
   b.blur();
-  if (b.dataset.try) test([b.dataset.try], ROUNDS); else acts[b.dataset.act]();
+  if (b.dataset.mistake) mistake(b.dataset.mistake); else if (b.dataset.try) test([b.dataset.try], ROUNDS); else acts[b.dataset.act]();
 });
 addEventListener('keydown', e => {
   if (e.target.matches('textarea')) return;
@@ -210,6 +211,14 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key));
 addEventListener('blur', () => keys.clear());
+
+// You did something other than what the move asked, so its result says nothing about the tracking.
+function mistake(id) {
+  const { why } = latest.get(id);
+  latest.delete(id);
+  post('log/note', JSON.stringify({ at: new Date().toISOString(), about: lastSaved, move: id, note: 'I did this one wrong', why })).catch(() => {});
+  showMoves(`Left out "${course.MOVES.find(m => m.id === id).name}". Press Try it to do it again.`);
+}
 
 // ---------- camera and start spot ----------
 function useSaved() {
@@ -353,16 +362,17 @@ async function test(ids, rounds = 1) {
       if (rounds > 1) {
         const r = results.at(-1);
         q('.mv-tally').innerHTML = tally(results);
-        cue.innerHTML = r.ok ? '<span class="good">Worked</span>' : `<span class="bad">Failed</span><small>${esc(r.why[0])}</small>`;
+        cue.innerHTML = r.ok ? mark(r) : `${mark(r)}<small>${esc(r.why[0])}</small>`;
         await talk(r.ok ? 'That worked.' : r.why[0]);
         await wait(options.voice ? 500 : 3000, signal);
       }
     }
-    const bad = results.filter(r => !r.ok).length;
+    const bad = results.filter(r => !r.ok && !r.unclear).length, unclear = results.filter(r => r.unclear).length;
+    const sum = `${results.length - bad - unclear} worked, ${bad} failed${unclear ? `, ${unclear} not counted because ${unclear === 1 ? 'it' : 'they'} didn't look like the move asked for` : ''}.`;
     stop('');
     found = lastFound;
-    showMoves(`${bad ? `${bad} of ${results.length} failed.` : 'Every move worked.'} ${saved}`);
-    talk(bad ? `Done. ${bad} failed.` : 'Done. Every move worked.');
+    showMoves(`${bad + unclear ? sum : 'Every move worked.'} ${saved}`);
+    talk(bad + unclear ? `Done. ${sum}` : 'Done. Every move worked.');
   } catch (e) {
     tracker.tuning = was;
     if (signal.aborted) { if (latest.size && tracker.on) showMoves('Stopped. These are the results so far.'); return; }
@@ -372,7 +382,7 @@ async function test(ids, rounds = 1) {
 }
 const clearLog = () => { tracker.log = []; points = []; };
 let lastFound = null;
-const tally = list => list.map(r => `<p class="${r.ok ? 'good' : 'bad'}">${r.ok ? '✓' : '✗'} ${r.name}</p>`).slice(-4).join('');
+const tally = list => list.map(r => `<p class="${tone(r)}">${r.ok ? '✓' : r.unclear ? '?' : '✗'} ${r.name}</p>`).slice(-4).join('');
 async function once(moves, was, signal, label) {
   const mine = run = { distance: options.start, aspect, tuning: was, marks: [], looks: [], frames: [] };
   const total = moves.reduce((n, m) => n + m.cues.length, 0);
@@ -385,7 +395,7 @@ async function once(moves, was, signal, label) {
     }
     for (const c of m.cues) {
       const [id, , text] = c;
-      cue.innerHTML = `${text}<small>${label || `${++n} of ${total}`}</small>`;
+      cue.innerHTML = `${text}<small>${course.hintFor(m, id)}</small><small class="mv-count">${label || `${++n} of ${total}`}</small>`;
       talk(text);
       tracker.note(`${m.id} ${id}`);
       const start = seconds();

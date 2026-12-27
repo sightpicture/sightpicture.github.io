@@ -34,7 +34,7 @@ const OUT = { right: { side: 1, forward: 0 }, left: { side: -1, forward: 0 }, fo
 const step = (id, name, ways, out, back = 'Back to the middle', seconds = 3) => ({ id, name, kind: 'step', ways, cues: [['out', seconds, out], ['back', seconds, back]] });
 const QUICK = [
   STILL,
-  step('forward', 'Step forward', OUT.forward, 'Step up to the front tape', 'Step back to your start spot', 4),
+  step('forward', 'Step forward', OUT.forward, 'Step forward to the tape', 'Step back to your start spot', 4),
   step('right', 'Step right', OUT.right, 'Step right'),
   step('left', 'Step left', OUT.left, 'Step left'),
   step('diagonal', 'Step forward and right', OUT.both, 'Step forward and to the right', 'Back to your start spot', 3.5),
@@ -45,7 +45,7 @@ const QUICK = [
   { id: 'swingLeft', name: 'Swing left', kind: 'swing', way: -1, cues: [['out', 3.5, 'Swing your gun left, well past the screen'], ['back', 3.5, 'Aim back at the screen']] },
   { id: 'findRight', name: 'Turn to target 10', kind: 'find', shows: '10', way: 1, cues: [['out', 8, 'Turn right to target 10, then aim at it'], ['back', 2.5, 'Aim at the middle']] },
   { id: 'findLeft', name: 'Turn to target 2', kind: 'find', shows: '2', way: -1, cues: [['out', 8, 'Turn left to target 2, then aim at it'], ['back', 2.5, 'Aim at the middle']] },
-  { id: 'gun', name: 'Lower and raise your gun', kind: 'gun', cues: [['lower', 3.5, 'Lower your gun'], ['raise', 3.5, 'Raise it and aim at the middle']] },
+  { id: 'gun', name: 'Lower and raise your gun', kind: 'gun', cues: [['lower', 3.5, 'Lower your gun'], ['raise', 3.5, 'Raise your gun and aim at the middle']] },
 ];
 const quick = id => QUICK.find(m => m.id === id), again = id => ({ ...quick(id), id: `${id}2`, name: `${quick(id).name}, again`, more: true });
 // What the data run adds: how your gun reads across the screen, how small a swing it can tell from
@@ -55,11 +55,11 @@ export const MOVES = [
   ...QUICK,
   ...[
     { id: 'aims', name: 'Aim at 5, 6 and 7', kind: 'aims', cues: [['5', 2.5, 'Aim at target 5'], ['7', 2.5, 'Aim at target 7'], ['6', 2.5, 'Aim at target 6, in the middle']] },
-    { id: 'smallRight', name: 'Small swing right', kind: 'swing', way: 1, small: true, cues: [['out', 3.5, 'Point just past the right edge'], ['back', 3, 'Aim back at the screen']] },
-    { id: 'smallLeft', name: 'Small swing left', kind: 'swing', way: -1, small: true, cues: [['out', 3.5, 'Point just past the left edge'], ['back', 3, 'Aim back at the screen']] },
-    step('walkRight', 'Step right while aiming', OUT.right, 'Keep aiming at target 6 and step right', 'Keep aiming at it and step back'),
-    step('walkLeft', 'Step left while aiming', OUT.left, 'Keep aiming at target 6 and step left', 'Keep aiming at it and step back'),
-    ...[['Up', 'the tape', 'Step up to the front tape'], ['Right', 'the right', 'Step right'], ['Left', 'the left', 'Step left']].map(([id, from, text]) => ({
+    { id: 'smallRight', name: 'Small swing right', kind: 'swing', way: 1, small: true, cues: [['out', 3.5, 'Slowly point right until the view turns, then hold'], ['back', 3, 'Aim back at the screen']] },
+    { id: 'smallLeft', name: 'Small swing left', kind: 'swing', way: -1, small: true, cues: [['out', 3.5, 'Slowly point left until the view turns, then hold'], ['back', 3, 'Aim back at the screen']] },
+    step('walkRight', 'Step right while aiming', OUT.right, 'Keep aiming at target 6 and step right', 'Keep aiming at it and return to the middle'),
+    step('walkLeft', 'Step left while aiming', OUT.left, 'Keep aiming at target 6 and step left', 'Keep aiming at it and return to the middle'),
+    ...[['Up', 'the tape', 'Step forward to the tape'], ['Right', 'the right', 'Step right'], ['Left', 'the left', 'Step left']].map(([id, from, text]) => ({
       id: `edges${id}`, name: `Aim at the edges from ${from}`, kind: 'edges', away: true,
       cues: [['go', 3, text], ['right', 3, 'Aim at the right edge of the screen'], ['left', 3, 'Aim at the left edge of the screen'], ['back', 3.5, 'Back to your start spot, aim at the middle']],
     })),
@@ -67,6 +67,23 @@ export const MOVES = [
   again('forward'), again('right'), again('left'), again('swingRight'), again('swingLeft'),
 ];
 // ids: these moves, or 'quick' for the short test, or 'data' for every one. Standing still comes first.
+// A line under the instruction that says exactly what to do, by kind of move and cue.
+const HINTS = {
+  still: 'Aim at the middle of the screen and don\'t move',
+  'step out': 'One step, then stay there. Keep your gun on the middle of the screen',
+  'step back': 'Then stay there, gun on the middle of the screen',
+  'lean out': 'Keep both feet where they are, and hold the lean',
+  'lean back': 'Then stay still, gun on the middle of the screen',
+  'edges go': 'Then stay there',
+  'edges right': 'Move only your gun, to the edge and no farther. The view should not turn',
+  'edges left': 'Move only your gun, to the edge and no farther. The view should not turn',
+  'swing out': 'Keep your feet still, point off the screen and hold it there. The view should turn',
+  'small out': 'Keep your feet still. Stop as soon as you see it start to turn',
+  'swing back': 'Point at the middle of the screen again and hold. The view should stay where it is',
+  'find out': 'Point off that side until you see the number, then point at the target',
+  'gun lower': 'Bring it down to your belt and stay where you are', 'gun raise': 'Stay where you are',
+};
+export const hintFor = (m, cue) => HINTS[m.kind] ?? HINTS[`${m.lean ? 'lean' : m.small && cue === 'out' ? 'small' : m.kind} ${cue}`] ?? '';
 export const movesFor = ids => MOVES.filter(m => m === STILL || ids === 'data' || (ids === 'quick' ? !m.more : ids.includes(m.id)));
 export const secondsFor = moves => moves.reduce((n, m) => n + m.cues.reduce((k, c) => k + c[1], 0), 0);
 
@@ -128,11 +145,14 @@ export function offScreen(frame, id, aspect) {
 // Whether you've done what a cue asked, so the next can start. People begin 1 to 2 seconds after a
 // cue, and a fixed time cut the slow ones off. So it waits until you've moved and then held still, and
 // gives up a little after the guide time. now and start are in seconds.
-const LEAST = 1.8, LATER = 1.5, LONGEST = 3.5; // seconds: LATER if you never moved, LONGEST if you did
-export function finished(run, move, [, seconds], start, now) {
+const LEAST = 1.8, LATER = 1.5, LONGEST = 3.5; // seconds: LATER if you never moved, LONGEST if you did or it's a step
+const looksNow = (run, now) => run.looks.findLast(o => o.seen && o.t <= now);
+export function finished(run, move, [, seconds, asked], start, now) {
   const gone = now - start;
   if (move.kind === 'still' || move.kind === 'aims') return gone >= seconds;
   if (gone < LEAST) return false;
+  // Your gun has to end up where it was asked to, however long you take to start.
+  if (move.kind === 'gun' && looksNow(run, now)?.up !== (move.cues[1][2] === asked)) return gone >= seconds + LONGEST;
   const cue = { start, end: now }, looks = during(run.looks, cue).filter(o => o.seen);
   if (move.kind === 'find' && seconds > 5) {
     const last = during(run.frames, cue, now - 1.2);
@@ -141,7 +161,8 @@ export function finished(run, move, [, seconds], start, now) {
   const first = looks.filter(o => o.t < start + 0.3), from = k => { const l = first.map(o => o[k]).filter(Number.isFinite); return l.length ? middle(l) : null; };
   const was = { side: from('side'), forward: from('forward'), gun: from('gun') }, off = (k, far) => was[k] != null && looks.filter(o => Number.isFinite(o[k]) && Math.abs(o[k] - was[k]) > far).length >= ENOUGH;
   const moved = off('side', 0.35) || off('forward', 0.6) || off('gun', 4 * DEGREE) || looks.some(o => o.up !== looks[0].up);
-  if (!moved) return gone >= seconds + LATER;
+  // A step gets longer to begin: its instruction takes longer to hear, and starting late spoils the next one too.
+  if (!moved) return gone >= seconds + (move.kind === 'step' ? LONGEST : LATER);
   const held = move.kind === 'swing' ? 2 : 1.1, last = looks.filter(o => o.t > now - held), guns = last.map(o => o.gun).filter(Number.isFinite);
   const still = last.length >= ENOUGH && last[0].t < now - held + 0.4 && span(last.map(o => o.side)) < 0.25 && span(last.map(o => o.forward)) < 0.5 && span(guns) < 6 * DEGREE;
   // The view has to have caught up too, unless it's a swing, which keeps it turning.
@@ -204,7 +225,7 @@ function handsUnseen(run, m) {
 // Each check gives {you, view, why}: what you did, what the view did, and a list of what went
 // wrong, which is empty when it worked. seen is false when there was too little to judge by.
 const side = n => (n < 0 ? 'left' : 'right');
-const missing = why => ({ seen: false, you: 'Not seen', view: '', why: [why] });
+const missing = why => ({ seen: false, unclear: true, you: 'Not seen', view: '', why: [why] });
 
 function checkStill(run, [m]) {
   const no = unseen(run, m);
@@ -225,6 +246,7 @@ function checkStep(run, [out, back], ways, { least = MOVED, shows = null, before
   // From the middle of where you began and where you ended up.
   const from = (k, who) => (was ? mean(was[who][k], after[who][k]) : after[who][k]);
   const why = [], you = [], view = [], result = {};
+  let unclear = false; // what you did wasn't the move it asked for
   const names = { side: ways.side > 0 ? 'right' : 'left', forward: 'forward' };
   for (const k of ['side', 'forward']) {
     const way = ways[k] || 1, yours = (b.you[k] - from(k, 'you')) * way, its = (b.view[k] - from(k, 'view')) * way;
@@ -235,7 +257,7 @@ function checkStep(run, [out, back], ways, { least = MOVED, shows = null, before
     result[k] = { you: yours, view: its, behind: null };
     you.push(`${ft(Math.max(0, yours))} ${names[k]}`);
     view.push(`${ft(Math.max(0, its))} ${names[k]}`);
-    if (yours < least) { why.push(yours < -least ? `You read as going ${ft(yours)} the other way.` : `You read as only ${ft(Math.max(0, yours))} ${names[k]}.`); continue; }
+    if (yours < least) { unclear = true; why.push(yours < -least ? `You read as going ${ft(yours)} the other way.` : `You read as only ${ft(Math.max(0, yours))} ${names[k]}.`); continue; }
     const expect = yours * (k === 'forward' ? out.tuning.forward : 1);
     if (Math.abs(its - expect) > Math.max(0.3, expect * SHORT)) why.push(`You moved ${ft(expect)} ${names[k]}, but the view moved ${ft(its)}.`);
     const reads = clear(run.looks), y = halfway(reads, k, from(k, 'you'), b.you[k], out.start, out.end), v = halfway(run.frames, k, from(k, 'view'), b.view[k], out.start, out.end + 1);
@@ -250,7 +272,7 @@ function checkStep(run, [out, back], ways, { least = MOVED, shows = null, before
   }
   if (was) {
     const off = Math.hypot(after.you.side - was.you.side, after.you.forward - was.you.forward);
-    if (off > UNSETTLED) why.push(`You ended ${ft(off)} from where you began, so this one may be off.`);
+    if (off > UNSETTLED) { unclear = true; why.push(`You ended ${ft(off)} from where you began.`); }
   }
   const turned = turning(during(run.frames, out));
   if (Math.abs(turned) > HELD) {
@@ -269,7 +291,7 @@ function checkStep(run, [out, back], ways, { least = MOVED, shows = null, before
       why.push(`Target ${shows} shows when the view is ${ft(need)} ${names.side}.`);
     }
   }
-  return { you: you.join(', '), view: view.join(', '), why, steps: result };
+  return { you: you.join(', '), view: view.join(', '), why, unclear, steps: result };
 }
 
 // away: you aren't on your start spot, so an edge of a small screen can be on your other side.
@@ -357,11 +379,13 @@ function checkAims(run, marks) {
     you.push(`${m.cue}: ${deg(reads[m.cue])} ${side(reads[m.cue])}`);
     if (Math.abs(turned) > HELD) why.push(`The view turned ${deg(turned)} while you aimed at target ${m.cue}.`);
   }
+  const unclear = why.length > 0 && you.length < marks.length;
   if (reads['5'] >= reads['7']) why.push('Target 5 read as farther right than target 7.');
-  return { seen: you.length > 0, you: you.join(', '), view: 'Held', why };
+  return { seen: you.length > 0, you: you.join(', '), view: 'Held', why, unclear };
 }
 
-// How each move went: [{id, name, ok, seen, you, view, why}], in the order they were done.
+// How each move went: [{id, name, ok, unclear, seen, you, view, why}], in the order they were done. unclear
+// is a move that wasn't done as asked, or wasn't seen, so it says nothing about how the view follows you.
 export function results(run) {
   const by = new Map();
   for (const m of run.marks) by.set(m.move, [...(by.get(m.move) ?? []), m]);
@@ -372,7 +396,7 @@ export function results(run) {
       step: () => checkStep(run, marks, m.ways, { before, shows: m.shows, least: m.lean ? LEANED : MOVED }),
       swing: () => checkSwing(run, marks, m.way, m.small), find: () => checkFind(run, marks, m.shows, m.way),
     }[m.kind]();
-    return { id: m.id, name: m.name, seen: true, ...r, ok: r.why.length === 0 };
+    return { id: m.id, name: m.name, seen: true, ...r, ok: r.why.length === 0, unclear: !!r.unclear && r.why.length > 0 };
   });
 }
 

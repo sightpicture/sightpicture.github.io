@@ -31,3 +31,7 @@
 .mv-new { border-color: var(--amber); color: var(--amber); }
 .mv-felt { display: grid; gap: 6px; font-weight: 700; }
 .mv-felt textarea { width: 100%; padding: 8px 10px; font: inherit; font-weight: 400; color: var(--ink); background: var(--slate-2); border: 2px solid var(--edge); border-radius: 6px; }
+.st-cue small { font-size: clamp(1.3rem, 2.1vw, 2.6rem); line-height: 1.2; }
+.st-cue .mv-count { font-size: 1.2rem; }
+.mv-sheet td .small-btn { margin: 0 0 6px; }
+.unsure { color: var(--amber); }

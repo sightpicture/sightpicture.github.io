@@ -13,7 +13,7 @@ const run = {
   looks: rows.map(r => ({ t: r[0] / 1000, took: r[1] / 1000, seen: !!r[3], side: r[3]?.[0] ?? 0, forward: r[3]?.[1] ?? 0, gun: r[3] && r[8] > 0.6 && r[9] != null ? r[9] - j.home.gun : null, hands: !!r[2] && Math.min(r[2][14], r[2][17]) >= 0.5, up: r[8] > 0.6, legs: legs.get(r[0]) ?? null })),
   frames: j.view.map(([t, side, forward, turn, rate]) => ({ t, side, forward, turn, rate })),
 };
-for (const r of results(run)) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}: ${r.you} | ${r.view}${r.why.map(w => `\n       ${w}`).join('')}`);
+for (const r of results(run)) console.log(`${r.ok ? 'ok  ' : r.unclear ? 'n/a ' : 'FAIL'} ${r.name}: ${r.you} | ${r.view}${r.why.map(w => `\n       ${w}`).join('')}`);
 console.log('\nmove cue: gun low/middle/high, side, forward, pictures a second');
 for (const m of j.marks) {
   const l = run.looks.filter(o => o.t >= m.start && o.t < m.end), g = l.map(o => o.gun).filter(n => n != null), end = l.filter(o => o.seen && o.t > m.end - 0.9);
