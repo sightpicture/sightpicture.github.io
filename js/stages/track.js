@@ -57,6 +57,37 @@ export function howFar(p, world, aspect) {
 // the tracker's 3D guess at your body: x to the picture's right, z away from the camera.
 export const shoulderTurn = world => Math.atan2(world[12].z - world[11].z, world[11].x - world[12].x);
 
+// Whether your gun is up: 0 with your hands at your hips, 1 with them near shoulder height.
+export function gunUp(p) {
+  const y = (i, j) => (p[i].y + p[j].y) / 2, tall = y(23, 24) - y(11, 12);
+  if (tall < 0.03 || Math.min(p[15].visibility, p[16].visibility) < 0.3) return null;
+  return Math.max(0, Math.min(1, ((y(23, 24) - y(15, 16)) / tall - 0.3) / 0.4));
+}
+
+// Your start spot holds two readings of you standing on it: with your gun up, which is how you're
+// seen most of the time, and with your hands down (low). Raising a gun changes your shape enough to
+// read as a step of half a foot and a turn of the shoulders, so you're compared with the reading
+// that matches your hands. {u, near, turn, hands, low: {u, near, turn, hands} or null}
+export function homeAt(home, hands) {
+  const low = home.low;
+  if (!low) return home;
+  const up = Math.max(0, Math.min(1, (hands - low.hands) / (home.hands - low.hands))), mix = k => low[k] + (home[k] - low[k]) * up;
+  return { u: mix('u'), near: mix('near'), turn: mix('turn') };
+}
+// The same start spot after the camera, or the spot, has moved a little: now is you standing on it.
+export function moveHome(home, now) {
+  const was = homeAt(home, now.hands), near = now.near / was.near, u = now.u - was.u, turn = now.turn - was.turn;
+  const moved = p => ({ ...p, u: p.u + u, near: p.near * near, turn: p.turn + turn });
+  return { ...moved(home), low: home.low && moved(home.low) };
+}
+// One start spot from the two readings. low is dropped when your hands didn't move between them,
+// or when you did.
+export function makeHome(low, up) {
+  const same = Math.abs(up.near / low.near - 1) < 0.15 && Math.abs(up.u - low.u) < 0.08;
+  return { ...up, low: same && up.hands - low.hands > HANDS_MOVED ? low : null };
+}
+export const HANDS_MOVED = 0.5;
+
 // Where you are, in real feet from your start spot, from two body readings.
 // u: how far right of the picture's middle, as a share of its height. near: 1 over how far away.
 export function locate(home, now, distance, aspect) {
@@ -166,8 +197,7 @@ const TURN_SLACK = 2.5 * Math.PI / 180;
 
 export class Turning {
   constructor() { this.tuning = STANDARD; this.reset(); }
-  reset(neutral = 0) {
-    this.neutral = neutral; // how your shoulders sat on your start spot
+  reset() {
     this.at = this.goal = 0;
     this.recent = [];
     this.soft = null;
@@ -175,6 +205,7 @@ export class Turning {
     this.last = -Infinity;
     this.away = -Infinity;
   }
+  // turn: how far your shoulders are turned from how they sat on your start spot.
   // from: the angle the camera sees you at, positive when you're to the right.
   read(turn, time, from = 0) {
     const dt = Math.min(0.2, Math.max(0.005, time - this.last));
@@ -182,8 +213,7 @@ export class Turning {
     this.last = time;
     if (Math.abs(turn) > FACING) this.away = time;
     if (time - this.away < BACK) { this.goal = 0; this.recent = []; this.soft = null; return; }
-    const read = turn - this.neutral, side = from * SEEN;
-    const own = read - Math.max(Math.min(0, side), Math.min(Math.max(0, side), read));
+    const side = from * SEEN, own = turn - Math.max(Math.min(0, side), Math.min(Math.max(0, side), turn));
     this.recent = [...this.recent, own].slice(-3);
     if (this.recent.length < 3) return;
     const middle = [...this.recent].sort((a, b) => a - b)[1];
@@ -273,16 +303,18 @@ export class Tracker {
         let raw = null;
         if (body) {
           body.turn = shoulderTurn(found.worldLandmarks[0]);
+          body.hands = gunUp(points) ?? this.reading?.hands ?? 1; // hands out of sight: as they were
           this.reading = body;
           this.seenAt = now;
-          raw = this.home ? locate(this.home, body, this.distance, aspect) : null;
+          const home = this.home && homeAt(this.home, body.hands);
+          raw = home ? locate(home, body, this.distance, aspect) : null;
           if (raw) {
-            raw.turn = body.turn;
+            raw.turn = body.turn - home.turn;
             follow(this.steady, this.turning, raw, now / 1000, this.distance);
             this.onReading?.({ t: now / 1000, took: took / 1000, ...raw });
           }
         }
-        this.record(now, took, points, raw, body?.turn);
+        this.record(now, took, points, raw, body?.turn, body?.hands);
       }
       next();
     };
@@ -291,11 +323,11 @@ export class Tracker {
 
   // Numbers for working out tracking problems: never a picture. Kept only until you close
   // the stage, unless you save it.
-  record(now, took, p, raw, turn = 0) {
+  record(now, took, p, raw, turn = 0, hands = 0) {
     const r = n => Math.round(n * 1000) / 1000;
     const { at, goal } = this.steady;
     this.log.push([Math.round(now), Math.round(took), p ? [11, 12, 23, 24].flatMap(i => [r(p[i].x), r(p[i].y), r(p[i].visibility)]) : 0,
-      raw ? [r(raw.side), r(raw.forward)] : 0, [r(goal.side), r(goal.forward)], [r(at.side), r(at.forward)], r(turn), r(this.turning.at)]);
+      raw ? [r(raw.side), r(raw.forward)] : 0, [r(goal.side), r(goal.forward)], [r(at.side), r(at.forward)], r(turn), r(this.turning.at), r(hands)]);
     if (this.log.length > LOG_ROWS) this.log.shift();
   }
   note(what) { this.log.push([Math.round(performance.now()), what]); }
@@ -303,7 +335,7 @@ export class Tracker {
     const v = this.video;
     return JSON.stringify({
       about: 'Dry Fire tracking log. Body point positions only, no pictures.',
-      columns: ['ms', 'ms to find you', 'shoulders and hips: x, y, sureness', 'raw feet: side, forward', 'steadied', 'shown', 'shoulders turned', 'view turned'],
+      columns: ['ms', 'ms to find you', 'shoulders and hips: x, y, sureness', 'raw feet: side, forward', 'steadied', 'shown', 'shoulders turned', 'view turned', 'gun up'],
       ...extra, distance: this.distance, home: this.home, tuning: this.tuning, picture: [v.videoWidth, v.videoHeight], browser: navigator.userAgent, rows: this.log,
     });
   }
@@ -313,32 +345,30 @@ export class Tracker {
     const v = this.video;
     return `${this.stream?.getVideoTracks()[0]?.label ?? ''} ${v.videoWidth}x${v.videoHeight}`;
   }
-  // Go back to a start spot set earlier: {u, near, turn} from setHome.
+  // Go back to a start spot set earlier: see homeAt.
   useHome(home, distance) {
     this.home = home;
     this.distance = distance;
     this.steady.reset();
-    this.turning.reset(home.turn);
+    this.turning.reset();
   }
 
   forget() { this.home = null; this.steady.reset(); this.turning.reset(); }
 
-  // Call while standing still on the start spot, `distance` feet from the screen.
-  // Resolves to whether it could see you. With `still`, it also has to see you standing still.
-  async setHome(distance, still = false) {
+  // How you look standing on your start spot: {u, near, turn, hands}, or null if it couldn't see you.
+  // With `still`, also null unless you stood still.
+  async pose(still = false) {
     const got = [];
     for (let i = 0; i < 15; i++) {
       await new Promise(r => setTimeout(r, 70));
       if (this.reading && performance.now() - this.seenAt < 300) got.push(this.reading);
     }
-    if (!this.on || got.length < 5) return false;
+    if (!this.on || got.length < 5) return null;
     const middle = key => got.map(g => g[key]).sort((a, b) => a - b)[got.length >> 1];
     const spread = key => Math.max(...got.map(g => g[key])) - Math.min(...got.map(g => g[key]));
-    if (still && (spread('u') > 0.03 || spread('near') > 0.12 * middle('near'))) return false;
+    if (still && (spread('u') > 0.03 || spread('near') > 0.08 * middle('near') || spread('turn') > 0.12 || spread('hands') > 0.3)) return null;
     // Some people stand a little sideways. More than that is a bad reading.
     const turn = middle('turn');
-    this.useHome({ u: middle('u'), near: middle('near'), turn: Math.abs(turn) < 0.45 ? turn : 0 }, distance);
-    this.note('start spot set');
-    return true;
+    return { u: middle('u'), near: middle('near'), turn: Math.abs(turn) < 0.45 ? turn : 0, hands: middle('hands') };
   }
 }

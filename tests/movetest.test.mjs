@@ -31,8 +31,8 @@ function person({ reads = 1, shake = 1, turn = 1, skip = [], hide = [], seed } =
   return [readings, marks, 10];
 }
 
-test('it runs about 40 seconds on a stage that works', () => {
-  assert.ok(SECONDS <= 41, `${SECONDS}`);
+test('it runs about 50 seconds on a stage that works', () => {
+  assert.ok(SECONDS <= 50, `${SECONDS}`);
   assert.deepEqual([...visibleFrom(PLACE, PLACE.start)].sort(), PLACE.targets.map(t => t.id).sort());
 });
 test('it measures each move and how far behind the view was', () => {
@@ -62,10 +62,21 @@ test('a step far from 2 feet is questioned, not corrected', () => {
   assert.equal(tuning.forward, 1);
   assert.ok(Math.abs(wrongStep - 0.8) < 0.15);
 });
-test('a shaky picture gets a steadier view', () => {
-  const p = person({ shake: 3 }), before = measure(...p, STANDARD), { after } = tune(...p);
-  assert.ok(after.still.forward <= before.still.forward && after.still.side <= before.still.side);
-  assert.ok(after.still.forward < before.still.forward * 0.6, `${before.still.forward} then ${after.still.forward}`);
+test('a shaky picture gets a steadier view, without losing much of a step', () => {
+  let before = 0, after = 0;
+  for (const seed of [3, 7, 11, 19]) {
+    const p = person({ shake: 3, seed }), t = tune(...p);
+    before += measure(...p, STANDARD).still.forward;
+    after += t.after.still.forward;
+    assert.ok(t.after.forward.view > 1.5, `${seed}: ${t.after.forward.view}`);
+  }
+  assert.ok(after < before * 0.75, `${before / 4} then ${after / 4}`);
+});
+test('lowering the gun is reported by how far it moves the view', () => {
+  const [readings, marks, distance] = person(), from = marks.at(-1).start + 1;
+  const m = measure(readings.map(r => (r.t > from ? { ...r, forward: r.forward + 0.5 } : r)), marks, distance, STANDARD);
+  assert.ok(Math.abs(m.lower.view - 0.4) < 0.15, `${m.lower.view}`);
+  assert.ok(measure(readings, marks, distance, STANDARD).lower.view < 0.15);
 });
 test('someone who turns less gets more from each turn', () => {
   const { tuning, after } = tune(...person({ turn: 0.7 }));
@@ -91,11 +102,6 @@ test('a missed or unseen cue is reported and changes nothing it covers', () => {
   const none = person({ hide: CUES.map(c => c.id) }), { tuning, after } = tune(...none);
   assert.deepEqual(changes(STANDARD, tuning), []);
   assert.ok(rows(after, after).every(r => r.you === 'Not seen clearly'));
-});
-test('how you stood on your start spot doesn\'t count as turning', () => {
-  const [readings, marks, distance] = person(), lean = 12 * D;
-  const m = measure(readings.map(r => ({ ...r, turn: r.turn + lean })), marks, distance, STANDARD, lean);
-  assert.ok(Math.abs(m.turnRight.you - m.turnLeft.you) < 6 * D);
 });
 test('changes are put in words, and none when nothing changed', () => {
   assert.deepEqual(changes(STANDARD, STANDARD), []);

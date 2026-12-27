@@ -10,6 +10,8 @@ import {
   wallEnds, visibleFrom, keepInside, reach, heading, spanOf, lookDown, uncovered, roundCount, planFeet, cleanPlan, arrivals, stagePar, stageRounds, roundsFor, wallBoxes, BARREL_R,
 } from './rules.js';
 import { STARTS, START, GAIN, SCREEN, floorText, tooClose, roomMap, dimensions, dimsRoom } from './room.js';
+import { Tracker, makeHome, moveHome, HANDS_MOVED } from './track.js';
+import * as moveTest from './movetest.js';
 import { unlock, runDrill, now, voice } from '../timer.js';
 
 const MAX_RUNS = 50;        // kept for each stage
@@ -52,13 +54,15 @@ function setup() {
 }
 const saveSetup = change => app.store.set('stage-setup', { ...setup(), ...change });
 // The camera and your start spot carry over from stage to stage:
-// {on, homes: {feet from the screen: {camera, u, near, turn}}}, see track.js. Each distance keeps
+// {on, homes: {feet from the screen: {camera, ...home}}}, see homeAt in track.js. Each distance keeps
 // its own spot, so you can go back and forth.
 const savedCamera = () => object(app.store.get('stage-camera', {}));
 const saveCamera = change => app.store.set('stage-camera', { ...savedCamera(), ...change });
 function savedHome(camera, start) {
-  const { camera: from, u, near, turn } = object(object(savedCamera().homes)[start]);
-  return from === camera && [u, near, turn].every(Number.isFinite) && near > 0 ? { u, near, turn } : null;
+  const { camera: from, low, ...home } = object(object(savedCamera().homes)[start]);
+  const good = p => ['u', 'near', 'turn', 'hands'].every(k => Number.isFinite(p?.[k])) && p.near > 0;
+  // Spots saved before they had a gun-up reading (hands) have to be set again.
+  return from === camera && good(home) ? { ...home, low: good(low) && home.hands > low.hands ? low : null } : null;
 }
 // What the movement test worked out for you: {feet from the screen: {camera, ...tuning}}, see movetest.js.
 function savedTuning(camera, start) {
@@ -128,7 +132,7 @@ export function renderStages() {
         <span class="row-count">${best < Infinity ? `Best clean par<br><strong>${sec(best)}s</strong>` : 'Not shot clean yet'}</span></a></li>`;
     }).join('')}</ul>`).join('')}`);
   document.getElementById('view').onclick = e => {
-    if (!tapStart(e, renderStages) && e.target.closest('[data-move-test]')) openMoveTest();
+    if (!tapStart(e, renderStages) && e.target.closest('[data-move-test]')) openStage(moveTest.PLACE, moveTest);
   };
 }
 
@@ -250,15 +254,6 @@ function drawMap(svg, stage, { plan = [], chosen = -1, path = null }) {
 }
 
 // ---------- the full-screen stage ----------
-async function openMoveTest() {
-  try {
-    const test = await import('./movetest.js');
-    openStage(test.PLACE, test);
-  } catch (e) {
-    console.warn('Movement test:', e);
-    app.notice('The movement test couldn\'t load. Check your connection and try again.', { timeout: 6000 });
-  }
-}
 // test: movetest.js, when this is the movement test instead of a stage to shoot.
 async function openStage(stage, test = null) {
   if (document.getElementById('stage')) return;
@@ -459,14 +454,12 @@ async function openStage(stage, test = null) {
     showBar();
     say('Starting the camera. The first time takes a minute, while body tracking downloads.');
     try {
-      const [{ Tracker }, { cleanTuning }] = await Promise.all([import('./track.js'), import('./movetest.js')]);
-      if (!open) return;
       tracker ??= new Tracker(video);
       tracker.onEnded = () => { video.hidden = true; say('The camera stopped. Turn it on again, or use the arrow keys.'); showBar(); };
       await tracker.start();
       video.hidden = false;
       saveCamera({ on: true });
-      tracker.tuning = cleanTuning(savedTuning(tracker.camera, cfg.start));
+      tracker.tuning = moveTest.cleanTuning(savedTuning(tracker.camera, cfg.start));
       const home = savedHome(tracker.camera, cfg.start);
       if (home) { tracker.useHome(home, cfg.start); moved = { x: 0, z: 0 }; }
       say(test ? TEST_READY : home ? 'Camera on, with the start spot from last time. If the camera or the spot has moved, press "Set my start spot".' : 'Camera on. Press "Set my start spot", then go stand there.');
@@ -486,10 +479,47 @@ async function openStage(stage, test = null) {
     const t = setTimeout(() => { signal?.removeEventListener('abort', stop); ok(); }, ms);
     if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
   });
-  async function setSpot(still) {
-    const ok = await tracker.setHome(cfg.start, still);
-    if (ok) saveHome(tracker.camera, cfg.start, tracker.home);
-    return ok;
+  const setSpot = home => { tracker.useHome(home, cfg.start); tracker.note('start spot set'); saveHome(tracker.camera, cfg.start, home); };
+  // Sets the spot again where you stand, once you're standing still there.
+  async function moveSpot() {
+    const now = await tracker.pose(true);
+    if (now && tracker.home) setSpot(moveHome(tracker.home, now));
+  }
+  // Shuffling into place just as it's read would leave the spot and your shoulders off, so this waits
+  // until you hold still, but not forever. good: what else has to be true of you.
+  async function stillPose(seconds, signal, good = () => true) {
+    for (const until = now() + seconds; now() < until;) {
+      const p = await tracker.pose(true);
+      signal?.throwIfAborted();
+      if (!open || !tracker.on) return null;
+      if (p && good(p)) return p;
+    }
+    return tracker.pose();
+  }
+  // Counts down while you walk to your start spot, then reads you with your hands down and with your
+  // gun up. Your gun is up for most of a stage, so that's the one that counts. Resolves to whether it
+  // could see you.
+  async function findSpot(signal) {
+    const count = q('.st-count'), cue = q('.st-cue');
+    tracker.forget();
+    say(`Stand on your start spot, ${cfg.start} feet from the screen, and face it with your hands at your sides.`);
+    for (let i = 8; i && open; i--) { count.textContent = i; await wait(1000, signal); }
+    if (!open) return false;
+    count.textContent = '';
+    say('');
+    cue.textContent = 'Hold still';
+    talk('Hold still.');
+    const low = await stillPose(8, signal);
+    if (!open || !low) return false;
+    cue.textContent = 'Raise your gun and hold still';
+    talk('Raise your gun and hold still.');
+    await wait(1200, signal);
+    // Someone whose gun was up already has nothing to raise.
+    const up = open && await stillPose(7, signal, p => p.hands - low.hands > HANDS_MOVED || low.hands > 0.7);
+    if (!open || !up) return false;
+    cue.textContent = '';
+    setSpot(makeHome(low, up));
+    return true;
   }
   async function goHome() {
     peek = null;
@@ -498,13 +528,9 @@ async function openStage(stage, test = null) {
     if (!tracker?.on) return say('Back at the start.');
     busy = true;
     showBar();
-    tracker.forget();
-    say(`Stand on your start spot, ${cfg.start} feet from the screen, and face it.`);
-    for (let i = 8; i && open; i--) { q('.st-count').textContent = i; await wait(1000); }
+    const ok = await findSpot();
     if (!open) return;
-    q('.st-count').textContent = '';
-    const ok = await setSpot();
-    if (!open) return;
+    q('.st-cue').textContent = '';
     busy = false;
     moved = { x: 0, z: 0 };
     say(ok ? 'Start spot set. Now move around the stage.' : 'The camera couldn\'t see your shoulders and hips. Tilt it and try again.');
@@ -518,7 +544,7 @@ async function openStage(stage, test = null) {
     if (testing || busy || !sheet.hidden && !found) return;
     if (!tracker?.on) return say('Turn on the camera first.');
     if (app.talk()) voice.prime(); // inside the tap, before any await
-    const { signal } = testing = new AbortController(), cue = q('.st-cue'), count = q('.st-count');
+    const { signal } = testing = new AbortController(), cue = q('.st-cue');
     const readings = [], marks = [];
     found = null;
     mode = 'run';
@@ -527,11 +553,7 @@ async function openStage(stage, test = null) {
     showSheet(null);
     showBar();
     try {
-      tracker.forget();
-      say(`Stand on your start spot, ${cfg.start} feet from the screen, and face it. Then do what the screen says.`);
-      for (let i = 8; i; i--) { count.textContent = i; await wait(1000, signal); }
-      count.textContent = '';
-      if (!await setSpot()) {
+      if (!await findSpot(signal)) {
         signal.throwIfAborted();
         talk('The camera can\'t see you.');
         return endTest('The camera couldn\'t see your shoulders and hips. Tilt it and try again.');
@@ -567,8 +589,8 @@ async function openStage(stage, test = null) {
     say(text);
   }
   function showResults(readings, marks) {
-    const was = tracker.tuning, turn = tracker.home.turn, now = test.measure(readings, marks, cfg.start, was, turn);
-    const { tuning, after, wrongStep } = test.tune(readings, marks, cfg.start, turn), changes = test.changes(was, tuning), rows = test.rows(now, after);
+    const was = tracker.tuning, now = test.measure(readings, marks, cfg.start, was);
+    const { tuning, after, wrongStep } = test.tune(readings, marks, cfg.start), changes = test.changes(was, tuning), rows = test.rows(now, after);
     const some = changes.length > 0, unseen = rows.some(r => !r.now);
     endTest('');
     found = tuning;
@@ -712,7 +734,7 @@ async function openStage(stage, test = null) {
           there = !tracker.ready || (!tracker.lost && away <= HOME_FEET) ? there ?? now() : null;
           const still = there == null && !tracker.lost && away < NEAR_HOME && from && Math.hypot(off.side - from.side, off.forward - from.forward) < STILL;
           if (!still) { from = off; since = now(); }
-          else if (now() - since > 2.5) { from = null; await setSpot(true); ctrl.signal.throwIfAborted(); }
+          else if (now() - since > 2.5) { from = null; await moveSpot(); ctrl.signal.throwIfAborted(); }
           if (there == null && now() - began > 15) say('Still looking for you on your start spot. If you\'re on it, press Stop, then "Set my start spot".');
         }
       }

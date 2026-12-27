@@ -1,7 +1,7 @@
 // Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Steady, Turning, shoulderTurn, locate, readBody } from '../js/stages/track.js';
+import { Steady, Turning, shoulderTurn, locate, readBody, gunUp, makeHome, moveHome, homeAt } from '../js/stages/track.js';
 
 // The same "random" numbers every time, spread like camera noise.
 function noise(seed = 7) {
@@ -54,6 +54,36 @@ test('coming and going at the edge of the picture never sticks', () => {
   assert.ok(Math.abs(out.at(-1).side - 1) < 0.1);
 });
 
+test('the gun counts as up with hands near the shoulders, and not at the hips', () => {
+  const body = hands => { const p = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 1 })); p[11].y = p[12].y = 0.4; p[23].y = p[24].y = 0.6; p[15].y = p[16].y = hands; return p; };
+  assert.equal(gunUp(body(0.62)), 0);
+  assert.equal(gunUp(body(0.42)), 1);
+  const hidden = body(0.42);
+  hidden[15].visibility = 0.1;
+  assert.equal(gunUp(hidden), null);
+});
+test('raising or lowering your gun does not move or turn you', () => {
+  // Raising it reads as half a foot back and 8 degrees of turn.
+  const low = { u: 0.01, near: 0.29, turn: 0, hands: 0 }, up = { u: 0.02, near: 0.29 * 0.95, turn: 0.14, hands: 1 }, home = makeHome(low, up);
+  for (const now of [low, up]) {
+    const from = homeAt(home, now.hands), at = locate(from, now, 10, 16 / 9);
+    assert.ok(Math.abs(at.forward) < 1e-9 && Math.abs(at.side) < 1e-9 && Math.abs(now.turn - from.turn) < 1e-9);
+  }
+  // And a step reads the same either way.
+  for (const now of [low, up]) assert.ok(Math.abs(locate(homeAt(home, now.hands), { ...now, near: now.near * 1.25 }, 10, 16 / 9).forward - 2) < 1e-9);
+});
+test('the hands-down reading is dropped if you moved, or your hands didn\'t', () => {
+  const low = { u: 0, near: 0.29, turn: 0, hands: 0 };
+  assert.equal(makeHome(low, { ...low, near: 0.36, hands: 1 }).low, null);
+  assert.equal(makeHome(low, { ...low, hands: 0.2 }).low, null);
+  assert.deepEqual(makeHome(low, { ...low, hands: 1 }).low, low);
+});
+test('setting the spot again with your hands down also moves the gun-up reading', () => {
+  const home = makeHome({ u: 0, near: 0.3, turn: 0, hands: 0 }, { u: 0, near: 0.28, turn: 0.1, hands: 1 });
+  const moved = moveHome(home, { u: 0.05, near: 0.33, turn: 0.02, hands: 0 });
+  assert.ok(Math.abs(moved.near - 0.308) < 1e-9 && Math.abs(moved.u - 0.05) < 1e-9 && Math.abs(moved.turn - 0.12) < 1e-9);
+  assert.ok(Math.abs(moved.low.near - 0.33) < 1e-9);
+});
 test('distance and side come from how near you are and where you look', () => {
   const home = { u: 0, near: 0.2 };
   assert.deepEqual(locate(home, { u: 0, near: 0.25 }, 10, 16 / 9).forward, 2);
