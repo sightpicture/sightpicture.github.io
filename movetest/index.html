@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Movement test</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../stages.css">
+<link rel="stylesheet" href="tool.css">
+</head>
+<body>
+<div id="stage">
+  <canvas></canvas>
+  <div class="mv-live">
+    <p class="mv-row"><b>You</b><span data-live="you">Camera off</span></p>
+    <p class="mv-row"><b>Gun</b><span data-live="gun"></span></p>
+    <p class="mv-row"><b>View</b><span data-live="view"></span></p>
+    <p class="mv-row small"><b>Camera</b><span data-live="camera"></span></p>
+    <svg class="mv-floor" viewBox="-4.4 -4.1 8.8 6.4" role="img" aria-label="Your floor from above"></svg>
+  </div>
+  <div class="mv-tally" role="status"></div>
+  <p class="st-msg" role="status">Loading…</p>
+  <div class="st-count" aria-hidden="true"></div>
+  <div class="st-cue" role="status"></div>
+  <video playsinline muted hidden></video>
+  <svg class="mv-gun" viewBox="-42 -6 84 11" preserveAspectRatio="none" aria-hidden="true"></svg>
+  <div class="st-bar"></div>
+  <div class="st-sheet mv-sheet" hidden></div>
+</div>
+<script type="module" src="tool.js"></script>
+</body>
+</html>

@@ -1,0 +1,123 @@
+// The local movement test's checks. Run with: node --test
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PLACE, MOVES, TAPE, DEGREE as D, movesFor, secondsFor, cleanTuning, results, tune, changes, learnScreen, turnsAt } from '../movetest/course.js';
+import { STANDARD, Steady, Pointing, follow } from '../js/stages/track.js';
+import { View } from '../js/stages/view.js';
+import { canSee, keepInside, visibleFrom } from '../js/stages/rules.js';
+import { GAIN } from '../js/stages/room.js';
+
+function noise(seed = 7) {
+  const next = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  return size => size * Math.sqrt(-2 * Math.log(next())) * Math.cos(2 * Math.PI * next());
+}
+const EDGE = 1, STEP = { Up: { forward: TAPE }, Right: { side: 2 }, Left: { side: -2 } };
+// Where someone is, and where they point, during a cue. screen: feet from the middle of theirs to its edge.
+function pose(m, cue, o) {
+  const at = cue === 'out' || m.kind === 'edges' && cue !== 'back' && m.away ? m.kind === 'step' ? { side: m.ways.side * (m.lean ? 0.8 : 2), forward: m.ways.forward * TAPE } : m.away ? STEP[m.id.slice(5)] : {} : {};
+  const p = { side: 0, forward: 0, ...at, gun: 0, up: true };
+  if (m.kind === 'edges' && (cue === 'right' || cue === 'left')) p.gun = Math.atan(((cue === 'right' ? 1 : -1) * o.screen - p.side) / (10 - p.forward));
+  if (m.kind === 'swing' && cue === 'out') p.gun = m.way * (m.small ? Math.atan(o.screen / 10) + 8 * D : o.swing[m.way > 0 ? 0 : 1] * D);
+  if (m.kind === 'aims') p.gun = { 5: -2, 6: 0, 7: 2 }[cue] * D;
+  if (cue === 'lower') p.up = false;
+  return p;
+}
+// Someone doing the test in front of the real tracking and view code, with a picture drawn 60 times a
+// second and the camera looking 25 times. skip: moves they don't do. hide: moves they're out of sight for.
+// hands: whether their hands can be seen. reads: how much of a step forward the camera sees.
+function perform({ ids = 'data', tuning = STANDARD, skip = [], hide = [], hands = true, reads = 1, shake = 1, screen = EDGE, swing = [25, 25], learn = true, seed } = {}) {
+  const n = noise(seed), steady = new Steady(), pointing = new Pointing(), view = new View(PLACE), was = tuning, run = { distance: 10, aspect: 16 / 9, tuning, marks: [], looks: [], frames: [] };
+  let now = tuning, t = 100, from = { side: 0, forward: 0, gun: 0, up: true }, next = 0, pending = null;
+  const set = v => { now = steady.tuning = pointing.tuning = v; };
+  set(tuning);
+  for (const m of movesFor(ids)) {
+    if (m.id === 'swingRight' && learn) { const e = learnScreen(run); set({ ...was, screen: { right: e.right ?? was.screen.right, left: e.left ?? was.screen.left } }); }
+    for (const [cue, seconds] of m.cues) {
+      const mark = { move: m.id, cue, start: t, end: t + seconds, tuning: now }, to = skip.includes(m.id) ? from : pose(m, cue, { screen, swing });
+      for (; t < mark.end; t += 1 / 60) {
+        const e = t - mark.start, k = Math.max(0, Math.min(1, (e - 0.6) / 0.5)), at = key => from[key] + (to[key] - from[key]) * k;
+        // Turning to a target: point until it's well on the screen, then aim at the screen again.
+        let gun = at('gun');
+        if (m.kind === 'find' && cue === 'out' && !skip.includes(m.id)) gun = e > 0.8 && m.way * view.turned < 45 * D ? m.way * 22 * D : 0;
+        if (t >= next) {
+          next = t + 0.04;
+          const seen = !hide.includes(m.id), up = to.up || k < 0.5, o = { t, took: 0.03, seen, side: 0, forward: 0, gun: null, hands: seen && hands };
+          if (seen) Object.assign(o, { side: at('side') + n(0.03 * shake), forward: at('forward') * reads + n(0.12 * shake), gun: up && hands ? gun + n(D) : null });
+          run.looks.push(o);
+          pending = o;
+        }
+        if (pending && t >= pending.t + pending.took) { if (pending.seen) follow(steady, pointing, pending, pending.t, 10); pending = null; }
+        const s = steady.step(1 / 60), rate = pointing.step(1 / 60), tracker = { at: s, turning: rate };
+        const { turn } = view.step(1 / 60, keepInside(PLACE, { x: s.side * GAIN, z: s.forward * GAIN }), { tracker, aspect: run.aspect });
+        run.frames.push({ t, side: s.side, forward: s.forward, turn, rate });
+      }
+      mark.end = t;
+      run.marks.push(mark);
+      from = to;
+    }
+    view.straighten();
+  }
+  return run;
+}
+const by = (run, id) => results(run).find(r => r.id === id), fails = run => results(run).filter(r => !r.ok).map(r => `${r.id}: ${r.why.join(' ')}`);
+
+test('the range: side targets never turn the view, and 4 and 8 show only when you lean', () => {
+  assert.ok(secondsFor(movesFor('quick')) <= 100 && secondsFor(movesFor('data')) <= 210, `${secondsFor(movesFor('quick'))} ${secondsFor(movesFor('data'))}`);
+  assert.equal(new Set(MOVES.map(m => m.id)).size, MOVES.length);
+  assert.deepEqual(visibleFrom(PLACE, PLACE.start), ['5', '6', '7']);
+  const t = id => PLACE.targets.find(o => o.id === id), sees = (x, id) => canSee(PLACE, { x, z: 0 }, t(id));
+  for (const id of ['1', '2', '3', '9', '10', '11']) assert.ok(sees(0, id), id);
+  assert.ok(!sees(0, '4') && !sees(0, '8') && sees(3, '4') && sees(-3, '8') && !sees(-3, '4') && !sees(3, '8'));
+});
+test('someone who does it all passes every move, on a small screen and a TV', () => {
+  for (const seed of [3, 7, 11]) for (const screen of [1, 2.4]) assert.deepEqual(fails(perform({ seed, screen, swing: [30, 30] })), [], `${seed} ${screen}`);
+});
+test('moves they skip fail, and say what was read', () => {
+  const run = perform({ skip: MOVES.filter(m => !['still', 'edges', 'aims', 'gun'].includes(m.id)).map(m => m.id) }), failed = results(run).filter(r => !r.ok).map(r => r.id);
+  for (const m of MOVES) if (!['still', 'edges', 'aims', 'gun'].includes(m.id) && !m.away) assert.ok(failed.includes(m.id), m.id);
+  assert.match(by(run, 'right').why[0], /read as only 0\.\d ft right/);
+  assert.match(by(run, 'leanLeft').why.at(-1), /Target 8 shows when the view is 0\.\d ft left/);
+  assert.match(by(run, 'findRight').why[0], /Target 10 stopped \d+° short/);
+});
+test('a swing too small for the edge says both angles', () => {
+  // Jordan's right swing on a screen the test hadn't measured.
+  const run = perform({ swing: [15, 25], learn: false }), r = by(run, 'swingRight');
+  assert.match(r.why[0], /Your gun read 1[3-7]° right\. The view starts turning at 1[78]°/);
+  assert.ok(by(run, 'swingLeft').ok);
+  const e = turnsAt({ side: 0, forward: 0 }, 10, STANDARD);
+  assert.ok(Math.abs(e.right + e.left) < 1e-9);
+});
+test('hands or a body it can\'t see are named as the reason', () => {
+  assert.match(by(perform({ hands: false }), 'swingRight').why[0], /saw your hands in only 0 of/);
+  const r = by(perform({ hide: ['right'] }), 'right');
+  assert.equal(r.seen, false);
+  assert.match(r.why[0], /shoulders and hips in only 0 of/);
+});
+test('a step that reads short is named, then tuned away', () => {
+  const run = perform({ reads: 0.72 }), { tuning, wrongStep } = tune(run);
+  assert.match(by(run, 'forward').why.join(' '), /Your 2 ft step read as 1\.\d ft/);
+  assert.equal(wrongStep, null);
+  assert.ok(Math.abs(tuning.forward * 0.72 - 1) < 0.1, `${tuning.forward}`);
+  assert.ok(by(perform({ reads: 0.72, tuning }), 'forward').ok);
+});
+test('the wrong tape distance is questioned, not tuned to', () => {
+  const { tuning, wrongStep } = tune(perform({ reads: 0.4 }));
+  assert.equal(tuning.forward, 1);
+  assert.ok(Math.abs(wrongStep - 0.8) < 0.2);
+});
+test('repeating one move keeps the tuning worked out for the rest', () => {
+  const tuning = cleanTuning({ forward: 1.3, follow: { side: 1.2, forward: 0.8 }, slack: { side: 0.1, forward: 0.2 }, screen: { right: 1, left: 1.1 }, rate: { right: 7, left: 5 } });
+  assert.deepEqual(tune(perform({ ids: ['leanLeft'], tuning })).tuning, tuning);
+  const { tuning: after } = tune(perform({ ids: ['swingLeft'], tuning, swing: [15, 15] }));
+  assert.ok(after.rate.left > 6);
+  assert.deepEqual({ ...after, rate: { ...after.rate, left: 5 } }, tuning);
+});
+test('edges it learned turn a 15 degree swing', () => {
+  const { tuning } = tune(perform({ swing: [15, 19] }));
+  assert.ok(Math.abs(tuning.screen.right - 1) < 0.4 && Math.abs(tuning.screen.left - 1) < 0.4);
+  assert.ok(by(perform({ swing: [15, 19], tuning }), 'swingRight').ok);
+  assert.ok(changes(STANDARD, tuning).length > 0);
+});
+test('saved tuning that makes no sense falls back to standard', () => {
+  for (const junk of [null, 7, [], { forward: 50, follow: 3, screen: { right: 'a', left: -1 } }]) assert.deepEqual(cleanTuning(junk), STANDARD);
+});
