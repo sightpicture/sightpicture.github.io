@@ -1,7 +1,7 @@
 // Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Steady, Pointing, gunAngle, locate, readBody, gunUp, makeHome, moveHome, homeAt } from '../js/stages/track.js';
+import { Steady, Pointing, Tracker, gunAngle, locate, readBody, gunUp, makeHome, moveHome, homeAt } from '../js/stages/track.js';
 
 // The same "random" numbers every time, spread like camera noise.
 function noise(seed = 7) {
@@ -162,4 +162,21 @@ test('a lowered gun, or leaving the picture, stops the view turning', () => {
     assert.equal(out.at(-1).at, 0);
     assert.ok(out.at(-1).turned - out.find(o => o.t > 2).turned < 35 * D);
   }
+});
+// A tracker fed made-up pictures: people is what's in each one, a body or null for nobody.
+async function watch(people) {
+  let next = null, i = 0;
+  const video = { currentTime: 0, videoWidth: 1280, videoHeight: 720, requestVideoFrameCallback: fn => { next = fn; } };
+  const t = new Tracker(video), stream = t.stream = {};
+  t.look({ detectForVideo: () => { const body = people[i++]; return { landmarks: body ? [body.p] : [], worldLandmarks: body ? [body.world] : [] }; } }, stream);
+  for (const _ of people) { video.currentTime++; const fn = next; next = null; fn(); assert.ok(next, 'it stopped watching'); }
+  return t;
+}
+test('it keeps watching after nobody was in the picture', async () => {
+  const [p, , world] = seen(3);
+  for (const o of p) if (o) o.visibility = 1;
+  const you = { p: Array.from({ length: 33 }, (_, i) => p[i] ?? { x: 0.5, y: 0.5, visibility: 1 }), world: Array.from({ length: 33 }, (_, i) => world[i] ?? { x: 0, y: 0, z: 0 }) };
+  const t = await watch([null, null, you, null, you]);
+  assert.ok(t.reading, 'and sees you when you come in');
+  assert.equal(t.log.length, 5);
 });

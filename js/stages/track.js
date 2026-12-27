@@ -331,7 +331,7 @@ export class Tracker {
             this.onReading?.({ t: now / 1000, took: took / 1000, ...raw });
           }
         }
-        this.record(now, took, points, raw, body);
+        this.record(now, took, points, raw, body ?? undefined);
       }
       next();
     };
