@@ -145,7 +145,7 @@ export function offScreen(frame, id, aspect) {
 // Whether you've done what a cue asked, so the next can start. People begin 1 to 2 seconds after a
 // cue, and a fixed time cut the slow ones off. So it waits until you've moved and then held still, and
 // gives up a little after the guide time. now and start are in seconds.
-const LEAST = 1.8, LATER = 1.5, LONGEST = 3.5; // seconds: LATER if you never moved, LONGEST if you did or it's a step
+const LEAST = 1.8, LATER = 1.5, LONGEST = 3.5; // seconds: LATER if you never moved, LONGEST if you did or there's somewhere to get to
 const AIMING = 3 * DEGREE;  // the least your gun moves to aim somewhere else
 // Which way a cue has you point from where you were: 1 for right, -1 for left, 0 for the rest.
 const pointsTo = (move, id) => (move.kind === 'edges' ? { right: 1, left: -1 }[id] ?? 0 : move.kind === 'swing' && id === 'out' ? move.way : 0);
@@ -156,6 +156,19 @@ function moveOfGun(run, start, from, to) {
   const was = read(start, start + 0.3, 1), mid = (from + to) / 2, one = read(from, mid), two = read(mid, to);
   if (from < start + 0.3 || was == null || one == null || two == null) return null;
   return { by: (one + two) / 2 - was, settled: Math.abs(two - one) < 2.5 * DEGREE };
+}
+// Where a cue has you stand: {side, forward}, each 1, -1 or 0 for your start spot. null when it's not a step.
+const AWAY = { edgesUp: OUT.forward, edgesRight: OUT.right, edgesLeft: OUT.left };
+const goesTo = (move, id) => (move.kind !== 'step' && !move.away ? null : id === 'back' ? { side: 0, forward: 0 } : id === 'out' ? move.ways : id === 'go' ? AWAY[move.id] : null);
+function arrived(run, looks, to, lean, start, now) {
+  const from = now - 1.1, last = looks.filter(o => o.t >= from), view = during(run.frames, { start, end: now }, now - 0.6);
+  if (from < start || last.length < ENOUGH) return false;
+  const there = { side: lean ? 0.35 : 0.6, forward: 0.6 }; // feet. A real step reads 1 or more
+  for (const k of ['side', 'forward']) {
+    const at = middle(last.map(o => o[k]));
+    if (to[k] ? at * to[k] < there[k] : Math.abs(at) > (k === 'side' ? (lean ? 0.3 : 0.5) : 0.8)) return false;
+  }
+  return span(last.map(o => o.side)) < 0.25 && span(last.map(o => o.forward)) < 0.5 && span(view.map(o => o.side)) < 0.15 && span(view.map(o => o.forward)) < 0.25;
 }
 const looksNow = (run, now) => run.looks.findLast(o => o.seen && o.t <= now);
 export function finished(run, move, [id, seconds, asked], start, now) {
@@ -176,11 +189,14 @@ export function finished(run, move, [id, seconds, asked], start, now) {
     const got = moveOfGun(run, start, now - (move.kind === 'swing' ? 2.5 : 1.1), now);
     return got != null && got.by * way > AIMING && got.settled || gone >= seconds + LONGEST;
   }
+  // A step is done once you're there, or back on your start spot, and have stopped. Any shift used to
+  // count, even still coming back from the move before, and the step landed on the next cue.
+  const to = goesTo(move, id);
+  if (to) return arrived(run, looks, to, move.lean, start, now) || gone >= seconds + LONGEST;
   const first = looks.filter(o => o.t < start + 0.3), from = k => { const l = first.map(o => o[k]).filter(Number.isFinite); return l.length ? middle(l) : null; };
   const was = { side: from('side'), forward: from('forward'), gun: from('gun') }, off = (k, far) => was[k] != null && looks.filter(o => Number.isFinite(o[k]) && Math.abs(o[k] - was[k]) > far).length >= ENOUGH;
   const moved = off('side', 0.35) || off('forward', 0.6) || off('gun', 4 * DEGREE) || looks.some(o => o.up !== looks[0].up);
-  // A step gets longer to begin: its instruction takes longer to hear, and starting late spoils the next one too.
-  if (!moved) return gone >= seconds + (move.kind === 'step' ? LONGEST : LATER);
+  if (!moved) return gone >= seconds + LATER;
   const held = move.kind === 'swing' ? 2 : 1.1, last = looks.filter(o => o.t > now - held), guns = last.map(o => o.gun).filter(Number.isFinite);
   const still = last.length >= ENOUGH && last[0].t < now - held + 0.4 && span(last.map(o => o.side)) < 0.25 && span(last.map(o => o.forward)) < 0.5 && span(guns) < 6 * DEGREE;
   // The view has to have caught up too, unless it's a swing, which keeps it turning.

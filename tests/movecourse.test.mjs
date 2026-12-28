@@ -155,6 +155,29 @@ test('aiming at an edge or a small swing is waited for, and read where the gun e
     assert.ok(t > late + 1.3 && t < late + 3.2, `${id} ${cue} ${late} ${rate}: ${t}`);
   }
 });
+test('a step is waited for, however you shift about before it, and so is coming back', () => {
+  const run = (id, cue, where) => {
+    const m = MOVES.find(o => o.id === id), c = m.cues.find(o => o[0] === cue), n = noise(4), looks = [];
+    for (let t = 0; t < 12; t += 1 / 30) {
+      looks.push({ t, seen: true, side: n(0.03), forward: n(0.08), gun: n(D), up: true, ...where(t) });
+      if (finished({ looks, frames: [], aspect: 16 / 9 }, m, c, 0, t)) return t;
+    }
+    return Infinity;
+  };
+  const ramp = (t, from, to, at) => from + (to - from) * Math.max(0, Math.min(1, (t - at) / 0.6));
+  // Jordan's: still coming back from the last one, a pause, then the step.
+  let t = run('walkLeft', 'out', t => ({ side: t < 2.5 ? ramp(t, 1, 0, 0) : ramp(t, 0, -1.4, 2.5) }));
+  assert.ok(t > 3.9 && t < 4.6, `${t}`);
+  // And only part of the way back, then the rest.
+  t = run('walkLeft', 'back', t => ({ side: t < 3 ? ramp(t, -1.6, -1.1, 0.3) : ramp(t, -1.1, 0, 3) }));
+  assert.ok(t > 4.1 && t < 5.1, `${t}`);
+  t = run('forward', 'out', t => ({ forward: ramp(t, -0.4, 1.4, 2) }));
+  assert.ok(t > 3.2 && t < 4.3, `${t}`);
+  t = run('leanLeft', 'out', t => ({ side: ramp(t, 0.2, -0.7, 1.5) }));
+  assert.ok(t > 2.8 && t < 3.8, `${t}`);
+  t = run('edgesRight', 'back', t => ({ side: ramp(t, 1.3, 0, 2) }));
+  assert.ok(t > 3.1 && t < 4, `${t}`);
+});
 test('an edge you never aimed at teaches it nothing', () => {
   const run = perform({ ids: ['edges'] }), m = run.marks.find(o => o.cue === 'right');
   for (const o of run.looks) if (o.t >= m.start && o.t < m.end) o.gun = 2 * D;
