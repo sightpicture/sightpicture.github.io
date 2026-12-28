@@ -54,7 +54,7 @@ const quick = id => QUICK.find(m => m.id === id), again = id => ({ ...quick(id),
 export const MOVES = [
   ...QUICK,
   ...[
-    { id: 'aims', name: 'Aim at 5, 6 and 7', kind: 'aims', cues: [['5', 2.5, 'Aim at target 5'], ['7', 2.5, 'Aim at target 7'], ['6', 2.5, 'Aim at target 6, in the middle']] },
+    { id: 'aims', name: 'Aim at 5, 6 and 7', kind: 'aims', cues: [['5', 4, 'Aim at target 5'], ['7', 4, 'Aim at target 7'], ['6', 4, 'Aim at target 6, in the middle']] },
     { id: 'smallRight', name: 'Small swing right', kind: 'swing', way: 1, small: true, cues: [['out', 3.5, 'Slowly point right until the view turns, then hold'], ['back', 3, 'Aim back at the screen']] },
     { id: 'smallLeft', name: 'Small swing left', kind: 'swing', way: -1, small: true, cues: [['out', 3.5, 'Slowly point left until the view turns, then hold'], ['back', 3, 'Aim back at the screen']] },
     step('walkRight', 'Step right while aiming', OUT.right, 'Keep aiming at target 6 and step right', 'Keep aiming at it and return to the middle'),
@@ -146,8 +146,19 @@ export function offScreen(frame, id, aspect) {
 // cue, and a fixed time cut the slow ones off. So it waits until you've moved and then held still, and
 // gives up a little after the guide time. now and start are in seconds.
 const LEAST = 1.8, LATER = 1.5, LONGEST = 3.5; // seconds: LATER if you never moved, LONGEST if you did or it's a step
+const AIMING = 3 * DEGREE;  // the least your gun moves to aim somewhere else
+// Which way a cue has you point from where you were: 1 for right, -1 for left, 0 for the rest.
+const pointsTo = (move, id) => (move.kind === 'edges' ? { right: 1, left: -1 }[id] ?? 0 : move.kind === 'swing' && id === 'out' ? move.way : 0);
+// How far your gun moved from where it was at the start of a cue to where it was from `from` to `to`,
+// and whether it had stopped by then. null when it wasn't seen enough.
+function moveOfGun(run, start, from, to) {
+  const read = (a, b, least = 3) => { const l = run.looks.filter(o => o.t >= a && o.t < b && o.seen && Number.isFinite(o.gun)).map(o => o.gun); return l.length >= least ? middle(l) : null; };
+  const was = read(start, start + 0.3, 1), mid = (from + to) / 2, one = read(from, mid), two = read(mid, to);
+  if (from < start + 0.3 || was == null || one == null || two == null) return null;
+  return { by: (one + two) / 2 - was, settled: Math.abs(two - one) < 2.5 * DEGREE };
+}
 const looksNow = (run, now) => run.looks.findLast(o => o.seen && o.t <= now);
-export function finished(run, move, [, seconds, asked], start, now) {
+export function finished(run, move, [id, seconds, asked], start, now) {
   const gone = now - start;
   if (move.kind === 'still' || move.kind === 'aims') return gone >= seconds;
   if (gone < LEAST) return false;
@@ -157,6 +168,13 @@ export function finished(run, move, [, seconds, asked], start, now) {
   if (move.kind === 'find' && seconds > 5) {
     const last = during(run.frames, cue, now - 1.2);
     return gone >= seconds + LONGEST || last.length > 0 && last.every(f => offScreen(f, move.shows, run.aspect) === 0);
+  }
+  // Pointing somewhere is done once the gun has got there and stayed. Counting from when it set off
+  // ended the cue while it was still on its way, and the reading landed on the next one.
+  const way = pointsTo(move, id);
+  if (way) {
+    const got = moveOfGun(run, start, now - (move.kind === 'swing' ? 2.5 : 1.1), now);
+    return got != null && got.by * way > AIMING && got.settled || gone >= seconds + LONGEST;
   }
   const first = looks.filter(o => o.t < start + 0.3), from = k => { const l = first.map(o => o[k]).filter(Number.isFinite); return l.length ? middle(l) : null; };
   const was = { side: from('side'), forward: from('forward'), gun: from('gun') }, off = (k, far) => was[k] != null && looks.filter(o => Number.isFinite(o[k]) && Math.abs(o[k] - was[k]) > far).length >= ENOUGH;
@@ -407,6 +425,9 @@ export function learnScreen(run) {
   return Object.fromEntries([['right', 1], ['left', -1]].map(([way, sign]) => {
     const m = run.marks.find(o => o.move === 'edges' && o.cue === way), seen = m ? holding(run.looks, m).filter(o => Number.isFinite(o.gun)) : [];
     if (seen.length < ENOUGH) return [way, null];
+    // Only if you moved your gun toward it. Otherwise it's where you were aiming before.
+    const moved = moveOfGun(run, m.start, m.end - HOLD, m.end);
+    if (moved && moved.by * sign < AIMING) return [way, null];
     const at = k => middle(seen.map(o => o[k])), gun = at('gun') * sign;
     if (gun < AIMED[0] || gun > AIMED[1]) return [way, null];
     const edge = Math.tan(gun) * (run.distance - at('forward') * run.tuning.forward) + at('side') * sign;

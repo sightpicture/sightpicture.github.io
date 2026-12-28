@@ -133,7 +133,7 @@ test('a cue waits for someone slow, then moves on once they hold still', () => {
   for (const late of [0.7, 1.4, 2.2]) {
     const s = done(step, late, { side: -2 }), g = done(swing, late, { gun: -20 * D });
     assert.ok(s > late + 1.3 && s < late + 2.3, `step ${late}: ${s}`);
-    assert.ok(g > late + 2.1 && g < late + 3.2, `swing ${late}: ${g}`);
+    assert.ok(g > late + 1.9 && g < late + 3.2, `swing ${late}: ${g}`);
   }
   const never = done(step, 99, {});
   assert.ok(never > 6.4 && never < 6.6, `${never}`);
@@ -141,6 +141,24 @@ test('a cue waits for someone slow, then moves on once they hold still', () => {
   const walk = done(step, 4.5, { side: -2 });
   assert.ok(walk > 5.5 && walk < 6.6, `${walk}`);
   assert.ok(Math.abs(done(STILL, 99, {}) - 3) < 0.1);
+});
+test('aiming at an edge or a small swing is waited for, and read where the gun ends up', () => {
+  // Jordan's: nothing for over a second, then a slow swing of 8 degrees. It used to end on the way there.
+  for (const [id, cue, way] of [['edges', 'right', 1], ['edges', 'left', -1], ['smallRight', 'out', 1], ['smallLeft', 'out', -1]]) for (const late of [0.8, 1.6, 3]) for (const rate of [30, 8]) {
+    const m = MOVES.find(o => o.id === id), c = m.cues.find(o => o[0] === cue), n = noise(9), looks = [], from = cue === 'left' ? 8 : 0;
+    let t = 0, done = false;
+    for (; t < 12 && !done; t += 1 / rate) { // 8 is a slow laptop
+      const k = Math.max(0, Math.min(1, (t - late) / 0.9));
+      looks.push({ t, seen: true, side: 0, forward: 0, gun: (from + ((cue === 'left' ? -6 : 8 * way) - from) * k) * D + n(D / 2), up: true });
+      done = finished({ looks, frames: [], aspect: 16 / 9 }, m, c, 0, t);
+    }
+    assert.ok(t > late + 1.3 && t < late + 3.2, `${id} ${cue} ${late} ${rate}: ${t}`);
+  }
+});
+test('an edge you never aimed at teaches it nothing', () => {
+  const run = perform({ ids: ['edges'] }), m = run.marks.find(o => o.cue === 'right');
+  for (const o of run.looks) if (o.t >= m.start && o.t < m.end) o.gun = 2 * D;
+  assert.equal(learnScreen(run).right, null);
 });
 test('a move not done as asked is unclear, a view that didn\'t follow is a failure', () => {
   const skipped = by(perform({ ids: ['right'], skip: ['right'] }), 'right'), run = perform({ ids: ['right'] });

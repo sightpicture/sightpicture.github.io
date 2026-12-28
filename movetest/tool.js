@@ -171,7 +171,8 @@ function showMoves(note = '') {
     <p class="hint">Try it repeats one move up to ${ROUNDS} times and says each result out loud, so you can stay on your spot.</p>
     ${base.length ? `<h3 class="group-name">Changed from the standard</h3><ul class="prose">${base.map(c => `<li>${esc(c)}</li>`).join('')}</ul><div class="st-actions"><button type="button" class="st-btn" data-act="standard">Go back to standard</button></div>` : ''}</div>`);
 }
-const setTuning = t => { tracker.tuning = t; save('tuning', { ...load('tuning'), [slot()]: t }); };
+// 'tuned', not 'tuning': what was saved before 2026-12-28 came from cues that ended before you'd aimed.
+const setTuning = t => { tracker.tuning = t; save('tuned', { ...load('tuned'), [slot()]: t }); };
 const acts = {
   camera: () => toggleCamera(),
   data: () => test('data'),
@@ -222,7 +223,7 @@ function mistake(id) {
 
 // ---------- camera and start spot ----------
 function useSaved() {
-  tracker.tuning = course.cleanTuning(load('tuning')[slot()]);
+  tracker.tuning = course.cleanTuning(load('tuned')[slot()]);
   const home = load('homes')[slot()];
   if (home?.near > 0 && Number.isFinite(home.head)) tracker.useHome(home, options.start); else tracker.forget();
 }
