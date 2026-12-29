@@ -166,7 +166,8 @@ function arrived(run, looks, to, lean, start, now) {
   const there = { side: lean ? 0.35 : 0.6, forward: 0.6 }; // feet. A real step reads 1 or more
   for (const k of ['side', 'forward']) {
     const at = middle(last.map(o => o[k]));
-    if (to[k] ? at * to[k] < there[k] : Math.abs(at) > (k === 'side' ? (lean ? 0.3 : 0.5) : 0.8)) return false;
+    // How far you drift the other way is for the results to judge. Only coming back has to be to both.
+    if (to[k] ? at * to[k] < there[k] : !to.side && !to.forward && Math.abs(at) > (k === 'side' ? (lean ? 0.3 : 0.5) : 0.8)) return false;
   }
   return span(last.map(o => o.side)) < 0.25 && span(last.map(o => o.forward)) < 0.5 && span(view.map(o => o.side)) < 0.15 && span(view.map(o => o.forward)) < 0.25;
 }

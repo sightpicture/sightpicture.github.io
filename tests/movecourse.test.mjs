@@ -168,6 +168,9 @@ test('a step is waited for, however you shift about before it, and so is coming 
   // Jordan's: still coming back from the last one, a pause, then the step.
   let t = run('walkLeft', 'out', t => ({ side: t < 2.5 ? ramp(t, 1, 0, 0) : ramp(t, 0, -1.4, 2.5) }));
   assert.ok(t > 3.9 && t < 4.6, `${t}`);
+  // Reading a little back as you step aside doesn't hold it up.
+  t = run('walkLeft', 'out', t => ({ side: ramp(t, 0, -1.1, 1.5), forward: ramp(t, -0.4, -0.95, 1.5) }));
+  assert.ok(t > 2.8 && t < 3.8, `${t}`);
   // And only part of the way back, then the rest.
   t = run('walkLeft', 'back', t => ({ side: t < 3 ? ramp(t, -1.6, -1.1, 0.3) : ramp(t, -1.1, 0, 3) }));
   assert.ok(t > 4.1 && t < 5.1, `${t}`);
