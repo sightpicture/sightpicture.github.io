@@ -31,7 +31,10 @@ export function readBody(p, aspect, world) {
   const mid = (i, j) => ({ x: (p[i].x + p[j].x) / 2 * aspect, y: (p[i].y + p[j].y) / 2 });
   const s = mid(11, 12), h = mid(23, 24), l = Math.hypot(s.x - h.x, s.y - h.y);
   const away = l > 0.03 ? howFar(p, world, aspect) : 0;
-  return away > 0 ? { u: s.x - aspect / 2, near: 1 / away } : null;
+  if (!(away > 0)) return null;
+  // Your head, when both ears are in the picture. Its middle stays put when you only look around.
+  const head = [7, 8].every(i => p[i].visibility > 0.5 && p[i].x > edge && p[i].x < 1 - edge && p[i].y > edge) ? mid(7, 8).x : s.x;
+  return { u: s.x - aspect / 2, near: 1 / away, head: head - aspect / 2, hip: h.x - aspect / 2 };
 }
 
 // How far away you are, as a multiple of the 3D guess's own size: the spot along the camera's
@@ -88,12 +91,12 @@ export function homeAt(home, hands) {
   const low = home.low;
   if (!low) return home;
   const up = Math.max(0, Math.min(1, (hands - low.hands) / (home.hands - low.hands))), mix = k => low[k] + (home[k] - low[k]) * up;
-  return { u: mix('u'), near: mix('near') };
+  return { u: mix('u'), near: mix('near'), ...(Number.isFinite(home.head) && Number.isFinite(low.head) ? { head: mix('head'), hip: mix('hip') } : {}) };
 }
 // The same start spot after the camera, or the spot, has moved a little: now is you standing on it.
 export function moveHome(home, now) {
   const was = homeAt(home, now.hands), near = now.near / was.near, u = now.u - was.u;
-  const moved = p => ({ ...p, u: p.u + u, near: p.near * near });
+  const moved = p => ({ ...p, u: p.u + u, near: p.near * near, ...(Number.isFinite(p.head) ? { head: p.head + u, hip: p.hip + u } : {}) });
   return { ...moved(home), low: home.low && moved(home.low) };
 }
 // One start spot from the two readings. low is dropped when your hands didn't move between them,
@@ -110,7 +113,28 @@ export function locate(home, now, distance, aspect) {
   const away = distance * home.near / now.near;
   const focal = aspect / 2 / Math.tan(VIEW / 2);
   // The camera faces you, so your right is the picture's left.
-  return { side: -(now.u * away - home.u * distance) / focal, forward: distance - away };
+  const across = k => -(now[k] * away - home[k] * distance) / focal;
+  // What you see past a wall depends on where your head is, and leaning moves it about a third farther
+  // than your shoulders. Stepping moves both the same. Spots saved before this have shoulders only.
+  if (![home.head, home.hip, now.head, now.hip].every(Number.isFinite)) return { side: across('u'), forward: distance - away, lean: 0 };
+  const side = across('head');
+  return { side, forward: distance - away, lean: side - across('hip') };
+}
+
+// Leaning tilts your body, which reads as half a foot farther away and pulled the view back from the
+// wall you're leaning around. So while you lean, your distance stays what it was before.
+const LEAN = [0.3, 0.6]; // feet your head is to one side of your hips: where this begins, and is complete
+export class Upright {
+  constructor() { this.reset(); }
+  reset() { this.forward = null; this.last = -Infinity; }
+  // Gives the forward to use for one reading from locate().
+  read({ forward, lean }, time) {
+    const much = Math.max(0, Math.min(1, (Math.abs(lean) - LEAN[0]) / (LEAN[1] - LEAN[0])));
+    if (this.forward == null || time - this.last > LOST_MS / 1000) this.forward = forward;
+    else if (!much) this.forward += (forward - this.forward) * (1 - Math.exp(-Math.min(0.2, time - this.last) / 0.15));
+    this.last = time;
+    return forward + (this.forward - forward) * much;
+  }
 }
 
 // ---------- turning shaky readings into steady movement ----------
@@ -128,12 +152,18 @@ const AXES = ['side', 'forward'];
 // faster once you're moving. notice: the speed, in feet a second, that counts as moving.
 const FOLLOW = { side: { still: 0.8, quick: 5, notice: 0.35, watch: 4 }, forward: { still: 0.6, quick: 2.6, notice: 0.8, watch: 2.5 } };
 
+// Feet from the middle of a screen to its edge, before the test measures it. TVs aren't ultrawide, so
+// a screen that is gets a 34-inch monitor's, unless it's as small as a phone's. Any other gets a
+// 65-inch TV's: too narrow, and aiming at the edge of a TV would turn the view.
+export const edgeFeet = screen => (screen && screen.width >= 1700 && screen.width / screen.height > 2 ? 1.3 : 2.4);
+const EDGE_FEET = edgeFeet(globalThis.screen);
+
 // What the movement test (movetest.js) can change to suit you. forward: how much of each foot of
 // distance the camera reads counts. follow: how closely the view follows. slack: how much sway it
 // ignores, in feet. screen: how far right and left of the middle your screen ends, in feet, as your
-// gun reads it. Until the test measures yours, it's a 65-inch TV. rate: how fast the view turns for
+// gun reads it. Until the test measures yours, it's EDGE_FEET. rate: how fast the view turns for
 // each radian you point past that, in radians a second.
-export const STANDARD = { forward: 1, follow: { side: 1, forward: 1 }, slack: SLACK, screen: { right: 2.4, left: 2.4 }, rate: { right: 4, left: 4 } };
+export const STANDARD = { forward: 1, follow: { side: 1, forward: 1 }, slack: SLACK, screen: { right: EDGE_FEET, left: EDGE_FEET }, rate: { right: 4, left: 4 } };
 
 const share = (hz, dt) => 1 - Math.exp(-2 * Math.PI * hz * dt);
 const apart = (a, b) => Math.hypot(a.side - b.side, a.forward - b.forward);
@@ -202,9 +232,10 @@ export class Steady {
 // Pointing your gun past the edge of the screen turns the view that way, faster the farther past
 // it you point. Aim back at the screen and the view stays where it is, so you can shoot what you
 // turned to. Pointing straight ahead when you're off to one side never counts. All in radians.
-export const MARGIN = 4 * Math.PI / 180;  // past the edge before it counts, so aiming at the edge doesn't
+export const MARGIN = 2.5 * Math.PI / 180; // past the edge before it counts, so aiming at the edge doesn't. On a monitor
+                                          // the edges are close, and 4 was most of a small swing
 const EDGE = 30 * Math.PI / 180;   // up close the edges are far apart. Past this it counts anyway
-const ASKEW = 0.3;                 // seen from off to one side, pointing reads this share of the angle too far
+const ASKEW = 0.45;                // seen from off to one side, pointing reads up to this share of the angle too far
 const FASTEST = 60 * Math.PI / 180;
 
 // Where the edges of the screen are from where you stand: {right, left}, with left negative.
@@ -264,6 +295,7 @@ export class Tracker {
     this.seenAt = 0;
     this.steady = new Steady();
     this.pointing = new Pointing();
+    this.upright = new Upright();
     this.log = [];
   }
 
@@ -302,6 +334,7 @@ export class Tracker {
     this.home = this.reading = null;
     this.steady.reset();
     this.pointing.reset();
+    this.upright.reset();
   }
 
   look(d, stream) {
@@ -326,6 +359,7 @@ export class Tracker {
           const home = this.home && homeAt(this.home, body.hands);
           raw = home ? locate(home, body, this.distance, aspect) : null;
           if (raw) {
+            raw.forward = this.upright.read(raw, now / 1000);
             raw.gun = body.hands > GUN_UP && body.gun != null ? body.gun - this.home.gun : null;
             follow(this.steady, this.pointing, raw, now / 1000, this.distance);
             this.onReading?.({ t: now / 1000, took: took / 1000, ...raw });
@@ -367,10 +401,10 @@ export class Tracker {
     this.home = home;
     this.distance = distance;
     this.steady.reset();
-    this.pointing.reset();
+    this.pointing.reset(); this.upright.reset();
   }
 
-  forget() { this.home = null; this.steady.reset(); this.pointing.reset(); }
+  forget() { this.home = null; this.steady.reset(); this.pointing.reset(); this.upright.reset(); }
 
   // How you look standing on your start spot: {u, near, hands, gun}, or null if it couldn't see you.
   // With `still`, also null unless you stood still.
@@ -386,6 +420,6 @@ export class Tracker {
     if (still && (spread('u') > 0.03 || spread('near') > 0.08 * middle('near') || spread('turn') > 0.12 || spread('hands') > 0.3)) return null;
     // Some people hold their gun a little to one side. More than that is a bad reading.
     const guns = got.map(g => g.gun).filter(Number.isFinite).sort((a, b) => a - b), gun = guns[guns.length >> 1] ?? 0;
-    return { u: middle('u'), near: middle('near'), hands: middle('hands'), gun: Math.abs(gun) < 0.35 ? gun : 0 };
+    return { u: middle('u'), near: middle('near'), head: middle('head'), hip: middle('hip'), hands: middle('hands'), gun: Math.abs(gun) < 0.35 ? gun : 0 };
   }
 }

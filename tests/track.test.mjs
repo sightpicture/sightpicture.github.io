@@ -1,7 +1,7 @@
 // Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Steady, Pointing, Tracker, gunAngle, locate, readBody, gunUp, makeHome, moveHome, homeAt } from '../js/stages/track.js';
+import { Steady, Pointing, Tracker, gunAngle, locate, readBody, gunUp, makeHome, moveHome, homeAt, Upright, edgeFeet } from '../js/stages/track.js';
 
 // The same "random" numbers every time, spread like camera noise.
 function noise(seed = 7) {
@@ -136,6 +136,11 @@ test('where the gun points comes from the hands, to your right as positive, at a
     assert.ok(Math.abs(gunAngle(p, away, 16 / 9) / D - turn) < 1.5, `${away} ${side} ${turn}: ${gunAngle(p, away, 16 / 9) / D}`);
   }
 });
+test('an ultrawide monitor starts with its own edges, and a TV, a phone or an unknown screen with a TV\'s', () => {
+  assert.equal(edgeFeet({ width: 3440, height: 1440 }), 1.3);
+  assert.equal(edgeFeet({ width: 2293, height: 960 }), 1.3); // the same one at 150%
+  for (const s of [{ width: 1920, height: 1080 }, { width: 3840, height: 2160 }, { width: 932, height: 430 }, undefined]) assert.equal(edgeFeet(s), 2.4);
+});
 test('aiming anywhere on the screen leaves the view alone', () => {
   assert.ok(point(t => 13 * D * Math.sin(t * 2), 20).every(o => o.at === 0));
 });
@@ -179,4 +184,21 @@ test('it keeps watching after nobody was in the picture', async () => {
   const t = await watch([null, null, you, null, you]);
   assert.ok(t.reading, 'and sees you when you come in');
   assert.equal(t.log.length, 5);
+});
+
+test('leaning moves the view with your head, stepping the same as before, and old start spots still work', () => {
+  const at = (head, shoulders, hip, near = 0.3) => ({ u: shoulders, near, head, hip, hands: 1 }), home = at(0, 0, 0);
+  const step = locate(home, at(-0.2, -0.2, -0.2), 10, 16 / 9), lean = locate(home, at(-0.2, -0.15, -0.04), 10, 16 / 9);
+  assert.ok(Math.abs(step.side - lean.side) < 1e-9 && Math.abs(step.lean) < 1e-9 && lean.lean > 1);
+  const old = locate({ u: 0, near: 0.3, hands: 1 }, at(-0.2, -0.15, -0.04), 10, 16 / 9);
+  assert.ok(Math.abs(old.side - lean.side * 0.75) < 1e-9 && old.lean === 0);
+});
+test('leaning keeps your distance, and standing up or stepping brings it back', () => {
+  const u = new Upright();
+  let t = 0;
+  const go = (o, seconds) => { let f; for (const end = t + seconds; t < end; t += 1 / 30) f = u.read(o, t); return f; };
+  assert.ok(Math.abs(go({ forward: 1, lean: 0 }, 1) - 1) < 0.01);
+  assert.ok(Math.abs(go({ forward: 0.4, lean: 1 }, 2) - 1) < 0.01);
+  assert.equal(go({ forward: 0.4, lean: 0.1 }, 0.1), 0.4);
+  assert.equal(go({ forward: 2, lean: 0 }, 1), 2);
 });
