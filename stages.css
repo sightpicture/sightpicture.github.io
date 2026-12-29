@@ -58,6 +58,8 @@ label.check input { width: 22px; height: 22px; flex: none; accent-color: var(--a
 .st-clock { right: 16px; padding: 8px 18px; font: 700 2.8rem/1.1 var(--display); font-variant-numeric: tabular-nums; }
 .st-count { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; font: 700 30vh/1 var(--display); text-shadow: 0 4px 30px #000; }
 .st-cue { position: absolute; inset: 9vh 5vw auto; pointer-events: none; text-align: center; font: 700 min(12vh, 7.5vw)/1.05 var(--display); text-shadow: 0 3px 24px #000, 0 0 6px #000; }
+.st-speed { position: absolute; bottom: 84px; left: 16px; margin: 0; padding: 8px 14px; border-radius: 6px; background: rgba(30, 31, 34, .88); font-size: 1.15rem; pointer-events: none; }
+.st-speed:empty { display: none; }
 .st-cue small { display: block; margin-top: 8px; font-size: 2rem; }
 .mt-results { overflow: auto; }
 .mt-results table { width: 100%; border-collapse: collapse; font-size: 1.1rem; }

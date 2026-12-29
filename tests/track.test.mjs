@@ -1,7 +1,7 @@
 // Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Steady, Pointing, Tracker, gunAngle, locate, readBody, gunUp, makeHome, moveHome, homeAt, Upright, edgeFeet } from '../js/stages/track.js';
+import { Steady, Pointing, Tracker, gunAngle, locate, readBody, gunUp, makeHome, moveHome, homeAt, Upright, edgeFeet, STANDARD } from '../js/stages/track.js';
 
 // The same "random" numbers every time, spread like camera noise.
 function noise(seed = 7) {
@@ -201,4 +201,19 @@ test('leaning keeps your distance, and standing up or stepping brings it back', 
   assert.ok(Math.abs(go({ forward: 0.4, lean: 1 }, 2) - 1) < 0.01);
   assert.equal(go({ forward: 0.4, lean: 0.1 }, 0.1), 0.4);
   assert.equal(go({ forward: 2, lean: 0 }, 1), 2);
+});
+
+test('a faster turn starts at the same point and never beats the top speed', () => {
+  const D = Math.PI / 180, speed = (gun, boost) => {
+    const s = new Pointing();
+    s.tuning = { ...STANDARD, screen: { right: 1.3, left: 1.3 } };
+    s.boost = boost;
+    for (let i = 0; i < 100; i++) { s.read(gun * D, i / 25, { side: 0, forward: 0 }, 10); s.step(1 / 25); }
+    return s.at / D;
+  };
+  for (const way of [1, -1]) {
+    for (const boost of [1, 1.4]) assert.equal(speed(9 * way, boost), 0);
+    assert.ok(Math.abs(speed(15 * way, 1.4) / speed(15 * way, 1) - 1.4) < 0.01);
+    assert.ok(Math.abs(speed(40 * way, 1.4)) < 60.1);
+  }
 });
