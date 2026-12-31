@@ -158,7 +158,7 @@ const FOLLOW = { side: { still: 0.8, quick: 5, notice: 0.35, watch: 4 }, forward
 export const edgeFeet = screen => (screen && screen.width >= 1700 && screen.width / screen.height > 2 ? 1.3 : 2.4);
 const EDGE_FEET = edgeFeet(globalThis.screen);
 
-// What the movement test (movetest.js) can change to suit you. forward: how much of each foot of
+// What the local movement test (movetest/, on its own branch) can change to suit you. forward: how much of each foot of
 // distance the camera reads counts. follow: how closely the view follows. slack: how much sway it
 // ignores, in feet. screen: how far right and left of the middle your screen ends, in feet, as your
 // gun reads it. Until the test measures yours, it's EDGE_FEET. rate: how fast the view turns for
