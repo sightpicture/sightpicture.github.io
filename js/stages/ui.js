@@ -21,8 +21,6 @@ const WALK_SECONDS = 300;
 const WALK_SPEED = 9;       // stage feet a second with the arrow keys
 const NEAR_HOME = 2.5;      // real feet from it that mean the camera or the spot has moved a bit
 const STILL = 0.25;         // real feet you can sway and still be standing still
-const FASTER = 1.4;         // T compares the usual turn speed with one this many times faster. Take it out once one is picked
-let faster = false;         // which one is on, kept from stage to stage
 const HOME_FEET = 0.6;      // real feet from your start spot that count as on it
 
 const SETUP = {
@@ -265,7 +263,6 @@ async function openStage(stage, test = null) {
     <div class="st-clock" hidden></div>
     <div class="st-count" aria-hidden="true"></div>
     <div class="st-cue" role="status"></div>
-    <p class="st-speed" role="status"></p>
     <video playsinline muted hidden></video>
     <div class="st-bar"></div>
     <div class="st-sheet" hidden></div>`;
@@ -376,12 +373,6 @@ async function openStage(stage, test = null) {
     bar.hidden = !sheet.hidden;
     keys.clear();
   }
-  // Which turn speed is on, and in the tracking log too. The movement test always uses the usual one.
-  function showSpeed() {
-    if (test) return;
-    if (tracker) { tracker.pointing.boost = faster ? FASTER : 1; tracker.note(faster ? 'faster turn' : 'usual turn'); }
-    q('.st-speed').textContent = `Turn speed: ${faster ? '40% faster' : 'usual'} (T switches)`;
-  }
   const acts = {
     run: () => (test ? runTest() : startRun()),
     stop: () => stopRun(),
@@ -448,7 +439,6 @@ async function openStage(stage, test = null) {
     say('Starting the camera. The first time takes a minute, while body tracking downloads.');
     try {
       tracker ??= new Tracker(video);
-      showSpeed();
       tracker.onEnded = () => { video.hidden = true; say('The camera stopped. Turn it on again, or use the arrow keys.'); showBar(); };
       await tracker.start();
       video.hidden = false;
@@ -816,10 +806,6 @@ async function openStage(stage, test = null) {
       e.preventDefault();
       if (e.repeat) return;
       if (run || testing) stopRun(); else if (!sheet.querySelector('[data-plan]')) acts.run();
-    } else if (k === 't' && !test) {
-      if (e.repeat || !sheet.hidden) return;
-      faster = !faster;
-      showSpeed();
     } else if (/^Arrow/.test(k) || 'wasdrfqe'.includes(k)) {
       if (!sheet.hidden) return;
       e.preventDefault();
@@ -831,7 +817,6 @@ async function openStage(stage, test = null) {
 
   // ----- go -----
   showBar();
-  showSpeed();
   try {
     const { createScene } = await import('./scene.js');
     if (!open) return;

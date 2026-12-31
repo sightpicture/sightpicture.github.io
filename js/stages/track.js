@@ -246,7 +246,7 @@ export function edges(at, distance, screen) {
 }
 
 export class Pointing {
-  constructor() { this.tuning = STANDARD; this.boost = 1; this.reset(); } // boost: how many times faster to turn
+  constructor() { this.tuning = STANDARD; this.reset(); }
   reset() {
     this.at = this.goal = 0; // how fast the view turns, positive to the right
     this.recent = [];
@@ -268,7 +268,7 @@ export class Pointing {
     this.soft = this.soft == null ? middle : this.soft + (middle - this.soft) * share(2.5, dt);
     const { right, left } = edges(at, distance, this.tuning.screen);
     const past = Math.max(0, this.soft - right - MARGIN) + Math.min(0, this.soft - left + MARGIN);
-    this.goal = Math.max(-FASTEST, Math.min(FASTEST, past * this.boost * this.tuning.rate[past > 0 ? 'right' : 'left']));
+    this.goal = Math.max(-FASTEST, Math.min(FASTEST, past * this.tuning.rate[past > 0 ? 'right' : 'left']));
   }
   step(dt) {
     this.age += dt;
